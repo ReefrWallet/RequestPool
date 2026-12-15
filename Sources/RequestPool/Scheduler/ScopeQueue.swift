@@ -10,6 +10,8 @@ package struct ScheduledRequest: Equatable, Sendable {
     package var cost: Double
     package var endpoint: EndpointId
     package var kind: Kind
+    /// Longest pause to wait out; `nil` for any that ends before the deadline.
+    package var pauseLimit: Duration?
     package var periodScopes: [ScopeId]
     package var priority: Priority
     package var rateScope: ScopeId
@@ -21,13 +23,15 @@ package struct ScheduledRequest: Equatable, Sendable {
         priority: Priority,
         channel: String = "",
         cost: Double = 1,
-        kind: Kind = .unary
+        kind: Kind = .unary,
+        pauseLimit: Duration? = nil
     ) {
         precondition(cost.isFinite && cost > 0)
         self.channel = channel
         self.cost = cost
         self.endpoint = endpoint
         self.kind = kind
+        self.pauseLimit = pauseLimit
         self.periodScopes = periodScopes
         self.priority = priority
         self.rateScope = rateScope

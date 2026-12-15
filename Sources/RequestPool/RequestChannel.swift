@@ -6,6 +6,7 @@ struct RequestContext: Sendable {
 
     var activity: String?
     var channel: String
+    var pauseLimit: Duration?
     var pool: RequestPool
     var priority: Priority
 }
@@ -46,13 +47,23 @@ public struct RequestChannel: Sendable {
     /// Runs an activity. Its requests, and those of its child tasks, get this channel and priority.
     ///
     /// What `operation` throws becomes the activity's last failure, unless it was cancelled.
+    ///
+    /// - Parameter pauseLimit: Longest pause its requests wait out. When a scope is paused for longer, they fail
+    ///   at once. `nil` lets them wait as long as their own limits allow.
     nonisolated(nonsending) public func run<Value>(
         _ activity: String,
         priority: Priority,
+        pauseLimit: Duration? = nil,
         operation: nonisolated(nonsending) () async throws -> Value
     ) async rethrows -> Value {
         pool.board.start(activity, channel: name)
-        let context = RequestContext(activity: activity, channel: name, pool: pool, priority: priority)
+        let context = RequestContext(
+            activity: activity,
+            channel: name,
+            pauseLimit: pauseLimit,
+            pool: pool,
+            priority: priority
+        )
 
         do {
             let value = try await RequestContext.$current.withValue(context, operation: operation)
@@ -205,7 +216,7 @@ public struct RequestChannel: Sendable {
         return request
     }
 
-    /// The enclosing context if it belongs to this channel, with at least its priority otherwise.
+    /// The enclosing context if it belongs to this channel, or just its priority and pause limit otherwise.
     private var context: RequestContext {
         let current = RequestContext.current
 
@@ -213,7 +224,12 @@ public struct RequestChannel: Sendable {
             return current
         }
 
-        return RequestContext(channel: name, pool: pool, priority: current?.priority ?? .standard)
+        return RequestContext(
+            channel: name,
+            pauseLimit: current?.pauseLimit,
+            pool: pool,
+            priority: current?.priority ?? .standard
+        )
     }
 
     private func request(
@@ -229,7 +245,8 @@ public struct RequestChannel: Sendable {
             priority: context.priority,
             channel: name,
             cost: cost,
-            kind: kind
+            kind: kind,
+            pauseLimit: context.pauseLimit
         )
     }
 }

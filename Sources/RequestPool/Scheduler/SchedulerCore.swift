@@ -325,7 +325,7 @@ package struct SchedulerCore: Sendable {
 // MARK: - Events, private
 
 private extension SchedulerCore {
-    /// Drops requests past their deadline, or also those that reached it just now.
+    /// Drops requests past their deadline, or also those that reached it just now or face too long a pause.
     ///
     /// Overdue ones go before anything is admitted; the rest only if they can't start at this very moment, so a
     /// wait limit of zero still allows one attempt.
@@ -335,7 +335,8 @@ private extension SchedulerCore {
 
         for scope in scopeOrder {
             let expired = scopes[scope]?.waiting.filter { waiting in
-                waiting.deadline.map { isOverdueOnly ? $0 < now : $0 <= now } ?? false
+                let isExpired = waiting.deadline.map { isOverdueOnly ? $0 < now : $0 <= now } ?? false
+                return isExpired || !isOverdueOnly && isPausedTooLong(waiting)
             } ?? []
 
             for waiting in expired.sorted(by: { $0.id < $1.id }) {
@@ -362,6 +363,15 @@ private extension SchedulerCore {
         }
 
         return .queueTimeout
+    }
+
+    func isPausedTooLong(_ waiting: WaitingRequest) -> Bool {
+        guard let limit = waiting.request.pauseLimit,
+              case let .paused(_, resumesAt) = expiryReason(waiting) else {
+            return false
+        }
+
+        return resumesAt.map { $0 > date.addingTimeInterval(limit.inSeconds) } ?? true
     }
 
     func hasNoStreamPlace(_ endpoint: EndpointId) -> Bool {

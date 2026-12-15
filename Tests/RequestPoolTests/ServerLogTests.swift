@@ -242,6 +242,28 @@ struct ServerLogTests {
         })
     }
 
+    @Test func anActivityWithAPauseLimitDoesNotWaitOutAPause() async throws {
+        try await withServer(handler: { _ in .throttled(retryAfter: 30) }, body: { fixture in
+            _ = try? await fixture.channel.send(fixture.request(method: "POST"), to: fixture.endpoint)
+            let started = ContinuousClock.now
+
+            let error = await failure {
+                try await fixture.channel.run("prices", priority: .standard, pauseLimit: .seconds(5)) {
+                    // Another channel keeps the limit.
+                    try await fixture.pool.channel("other").send(fixture.request(), to: fixture.endpoint)
+                }
+            }
+
+            guard case .notSent(.paused("rate", _)) = error as? RequestPoolError else {
+                Issue.record("\(String(describing: error))")
+                return
+            }
+
+            #expect(ContinuousClock.now - started < .seconds(5))
+            #expect(await fixture.server.log.count == 1)
+        })
+    }
+
     @Test func theLogIsWrittenAsJSONLines() async throws {
         let file = temporaryFile()
         defer { try? FileManager.default.removeItem(at: file) }

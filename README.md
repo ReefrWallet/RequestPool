@@ -26,7 +26,8 @@ try await channel.run("balances", priority: .weighted("balances", 8)) {
 }
 ```
 
-- `run` names an activity for status reports. Code that isn't told its channel uses `RequestChannel.current`.
+- `run` names an activity for status reports. With a `pauseLimit`, its requests fail at once instead of waiting out a
+  longer pause. Code that isn't told its channel uses `RequestChannel.current`.
 - Nothing but GET and HEAD is sent again unless a `ReplayPolicy` says so.
 - `perform` and `openStream` schedule other transports, such as gRPC and sockets.
 - `AttemptLog` tells a submission whether an earlier attempt may have arrived.

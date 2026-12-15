@@ -20,6 +20,40 @@ struct PeriodTests {
         request(periods: [month])
     }
 
+    // MARK: - Pause limits
+
+    @Test func aPauseBeyondTheLimitFailsRequestsAtOnce() throws {
+        var core = monthlyCore()
+        var patient = call()
+        patient.pauseLimit = .seconds(30)
+        var impatient = call()
+        impatient.pauseLimit = .seconds(5)
+
+        core.exchange(.quota(.rate(scope, end: .after(.seconds(10)))), at: .zero)
+        let ids = (core.add(impatient, at: .zero), core.add(patient, at: .zero))
+
+        let failed = core.advance(to: .zero).failed
+        #expect(failed.map(\.id) == [ids.0])
+        #expect(failed.first?.reason == .paused(scope, resumesAt: noon.addingTimeInterval(10)))
+        #expect(core.admitted(at: .seconds(10)) == [ids.1])
+    }
+
+    @Test func aPauseThatBeginsWhileWaitingAlsoFailsRequests() throws {
+        var core = monthlyCore()
+        core.configure(scope, .known(perSecond: 0.5, burst: 1))
+        let running = core.add(call(), at: .zero)
+        #expect(core.admitted(at: .zero) == [running])
+
+        var waiting = call()
+        waiting.pauseLimit = .zero
+        let id = core.add(waiting, at: .zero)
+        // Short of budget is not a pause.
+        #expect(core.advance(to: .zero).failed.isEmpty)
+
+        core.finish(running, .quota(.period(month)), at: .seconds(1))
+        #expect(core.advance(to: .seconds(1)).failed.map(\.id) == [id])
+    }
+
     // MARK: - Credits
 
     @Test func concurrentRequestsNeverOvershootTheAllowance() throws {
