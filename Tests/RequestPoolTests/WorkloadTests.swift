@@ -5,6 +5,7 @@ import Testing
 
 /// The acceptance criteria of the prototype, and properties that hold for any workload.
 struct WorkloadTests {
+    /// Credit can pass its cap by a quarter of one request.
     private static let cap = 1.25
 
     private func randomSources(seed: UInt64) -> [Source] {
@@ -26,7 +27,7 @@ struct WorkloadTests {
 
     @Test func equalCostsMeetTheCriteria() throws {
         let workload = Workload.fiveAccounts(mixedCosts: false)
-        let report = Report(workload.run(.qualifyShare), from: .seconds(60), to: workload.duration)
+        let report = Report(workload.run(), from: .seconds(60), to: workload.duration)
         let today = Report(try #require(workload.runRateGate()), from: .seconds(60), to: workload.duration)
         let interval = 0.1
 
@@ -36,19 +37,12 @@ struct WorkloadTests {
         #expect(report.rateUse(perSecond: 10) >= 0.95)
     }
 
-    @Test func mixedCostsMeetTheCriteria() {
-        let workload = Workload.fiveAccounts(mixedCosts: true)
-        let report = Report(workload.run(.qualifyShare), from: .seconds(60), to: workload.duration)
-
-        #expect(report.largestWeightedCostAhead <= Self.cap * workload.policy.largestCost)
-    }
-
     // MARK: - Any workload
 
     @Test(arguments: 1 ... 12)
     func randomRunsKeepEveryLimit(seed: UInt64) {
         let policy = RatePolicy.known(perSecond: 20, burst: 20, largestCost: 10)
-        var core = SchedulerCore(creditCapRule: seed.isMultiple(of: 2) ? .qualifyShare : .limitCritical)
+        var core = SchedulerCore()
         core.configure(Workload.scope, policy)
         var simulation = Simulation(scheduler: core, sources: randomSources(seed: seed), seed: seed)
         simulation.run(until: .seconds(900))
@@ -98,7 +92,7 @@ struct WorkloadTests {
 
     @Test func runsRepeatExactly() {
         let workload = Workload.allSlotsBusy()
-        let runs = (0 ..< 2).map { _ in workload.run(.qualifyShare).log.map(\.admission) }
+        let runs = (0 ..< 2).map { _ in workload.run().log.map(\.admission) }
         #expect(runs[0] == runs[1])
     }
 

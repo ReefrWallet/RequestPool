@@ -28,10 +28,9 @@ func request(
 extension SchedulerCore {
     static func make(
         _ policy: RatePolicy,
-        slots: Int = 6,
-        rule: CreditCapRule = .qualifyShare
+        slots: Int = 6
     ) -> SchedulerCore {
-        var core = SchedulerCore(creditCapRule: rule)
+        var core = SchedulerCore()
         core.configure(node, EndpointPolicy(slots: slots))
         core.configure(scope, policy)
         return core

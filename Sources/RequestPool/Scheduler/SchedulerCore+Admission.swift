@@ -25,36 +25,32 @@ extension SchedulerCore {
     /// Admits one request, or returns `nil` if none may start now.
     mutating func admitNext() -> Admission? {
         refreshTurns()
-        // Ordinary slots kept free for held requests whose budget is still refilling.
-        var kept: [EndpointId: Int] = [:]
+        keptSlots = [:]
 
         for turn in dueTurns() {
             switch turn {
             case let .hold(scope):
-                guard let held = held(in: scope) else {
+                guard let held = held(in: scope), hasOrdinarySlot(held) else {
                     continue
                 }
 
-                let hasSlot = hasOrdinarySlot(held.request, kept: kept)
-
-                if hasSlot, scopes[scope]?.budget.canAfford(held.request.cost) == true {
+                if scopes[scope]?.budget.canAfford(held.request.cost) == true {
                     return admit(held)
                 }
 
-                if hasSlot, held.request.kind == .unary {
-                    kept[held.request.endpoint, default: 0] += 1
+                if held.request.kind == .unary {
+                    keptSlots[held.request.endpoint, default: []].insert(held.id)
                 }
 
             case let .slot(endpoint):
-                if let waiting = slotTurnCandidate(endpoint, kept: kept) {
+                if let waiting = slotTurnCandidate(endpoint) {
                     endpoints[endpoint]?.clearTurn()
                     return admit(waiting)
                 }
             }
         }
 
-        return nextCritical(kept: kept).map { admit($0, isExtraSlotAllowed: true, kept: kept) }
-            ?? nextWeighted(kept: kept).map { admit($0) }
+        return (nextCritical() ?? nextWeighted()).map { admit($0) }
     }
 
     /// Cost set aside in the scope before `waiting` may spend anything.
@@ -62,12 +58,14 @@ extension SchedulerCore {
         reserve(in: state).cost(ahead: waiting)
     }
 
+    /// Only requests with a slot to use count: the budget of one that can't start anyway would lie idle.
     func reserve(in state: ScopeState) -> Reserve {
-        Reserve(held: state.hold, critical: criticalCost(in: state))
-    }
+        let held = state.hold.flatMap { hold in state.nextWeighted { $0.id == hold.id } }
 
-    private func criticalCost(in state: ScopeState) -> Double {
-        state.firstCritical(where: isEligible)?.request.cost ?? 0
+        return Reserve(
+            held: held.map { hasOrdinarySlot($0) } == true ? state.hold : nil,
+            critical: state.firstCritical { isEligible($0) && hasSlot($0) }?.request.cost ?? 0
+        )
     }
 
     /// Records why eligible requests are still waiting, as evidence for recovery steps.
@@ -81,7 +79,7 @@ extension SchedulerCore {
             var slotBlockedCost: Double?
 
             for waiting in state.waiting where isEligible(waiting) {
-                if !hasSlot(waiting.request) {
+                if !hasSlot(waiting) {
                     slotBlockedCost = min(slotBlockedCost ?? .infinity, waiting.request.cost)
                 } else if !state.budget.canAfford(waiting.request.cost + reserve.cost(ahead: waiting)) {
                     scopes[scope]?.budget.noteRateHeld()
@@ -104,19 +102,23 @@ private extension SchedulerCore {
         return state.budget.canAfford(waiting.request.cost + reserved(ahead: waiting, in: state))
     }
 
-    func hasOrdinarySlot(_ request: ScheduledRequest, kept: [EndpointId: Int] = [:]) -> Bool {
+    /// Whether a slot for any priority is free and not kept for another request.
+    func hasOrdinarySlot(_ waiting: WaitingRequest) -> Bool {
+        let request = waiting.request
+
         guard let endpoint = endpoints[request.endpoint] else {
             return false
         }
 
         return switch request.kind {
         case .stream: endpoint.freeOpening > 0
-        case .unary: endpoint.freeOrdinary > kept[request.endpoint, default: 0]
+        case .unary: endpoint.freeOrdinary > (keptSlots[request.endpoint]?.count { $0 != waiting.id } ?? 0)
         }
     }
 
-    func hasSlot(_ request: ScheduledRequest, kept: [EndpointId: Int] = [:]) -> Bool {
-        hasOrdinarySlot(request, kept: kept)
+    func hasSlot(_ waiting: WaitingRequest) -> Bool {
+        let request = waiting.request
+        return hasOrdinarySlot(waiting)
             || request.priority.isCritical && request.kind == .unary
             && (endpoints[request.endpoint]?.freeExtra ?? 0) > 0
     }
@@ -192,11 +194,11 @@ private extension SchedulerCore {
         waiting.request.endpoint == endpoint && waiting.request.kind == .unary && isEligible(waiting)
     }
 
-    func slotTurnCandidate(_ endpoint: EndpointId, kept: [EndpointId: Int]) -> WaitingRequest? {
+    func slotTurnCandidate(_ endpoint: EndpointId) -> WaitingRequest? {
         for scope in scopeOrder where scope != endpoints[endpoint]?.turnEarner {
             let next = scopes[scope]?.nextWeighted { isUnary($0, on: endpoint) }
 
-            if let next, hasOrdinarySlot(next.request, kept: kept), canSpend(next) {
+            if let next, hasOrdinarySlot(next), canSpend(next) {
                 return next
             }
         }
@@ -207,28 +209,22 @@ private extension SchedulerCore {
     // MARK: - Selection
 
     /// The longest-waiting critical request that may start. One short of budget isn't overtaken in its scope.
-    func nextCritical(kept: [EndpointId: Int]) -> WaitingRequest? {
+    func nextCritical() -> WaitingRequest? {
         scopeOrder
             .compactMap { scope -> WaitingRequest? in
-                guard let state = scopes[scope], !isCriticalStopped(state) else {
+                guard let state = scopes[scope] else {
                     return nil
                 }
 
-                let next = state.firstCritical { isEligible($0) && hasSlot($0.request, kept: kept) }
+                let next = state.firstCritical { isEligible($0) && hasSlot($0) }
                 return next.flatMap { canSpend($0) ? $0 : nil }
             }
             .min { $0.id < $1.id }
     }
 
-    func isCriticalStopped(_ state: ScopeState) -> Bool {
-        creditCapRule == .limitCritical
-            && state.hold != nil
-            && state.credit >= state.budget.policy.largestCost
-    }
-
-    func nextWeighted(kept: [EndpointId: Int]) -> WaitingRequest? {
+    func nextWeighted() -> WaitingRequest? {
         for scope in scopeOrder {
-            let next = scopes[scope]?.nextWeighted { isEligible($0) && hasOrdinarySlot($0.request, kept: kept) }
+            let next = scopes[scope]?.nextWeighted { isEligible($0) && hasOrdinarySlot($0) }
 
             if let next, canSpend(next) {
                 return next
@@ -240,15 +236,11 @@ private extension SchedulerCore {
 
     // MARK: - Admission
 
-    mutating func admit(
-        _ waiting: WaitingRequest,
-        isExtraSlotAllowed: Bool = false,
-        kept: [EndpointId: Int] = [:]
-    ) -> Admission {
+    mutating func admit(_ waiting: WaitingRequest) -> Admission {
         let request = waiting.request
         let slot: EndpointState.Slot = switch request.kind {
         case .stream: .opening
-        case .unary: isExtraSlotAllowed && !hasOrdinarySlot(request, kept: kept) ? .extra : .ordinary
+        case .unary: hasOrdinarySlot(waiting) ? .ordinary : .extra
         }
 
         scopes[request.rateScope]?.serve(waiting)
@@ -285,7 +277,7 @@ private extension SchedulerCore {
 
     /// Critical cost earns the scope's weighted work a quarter as much, so a fifth of the total.
     ///
-    /// The cap applies once a request is held. Before that the last step may overshoot it by a quarter of one
+    /// The cap applies once a request is held, so credit is lost while that request waits for a slot. Before that the last step may overshoot it by a quarter of one
     /// request; dropping that would cost the weighted share even when nothing waits for a slot.
     mutating func earnCredit(_ request: ScheduledRequest) {
         guard let state = scopes[request.rateScope], state.nextWeighted(where: isEligible) != nil else {

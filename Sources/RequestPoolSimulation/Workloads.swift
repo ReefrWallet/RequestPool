@@ -26,8 +26,8 @@ package struct Workload: Sendable {
     package static let endpoint: EndpointId = "node"
     package static let scope: ScopeId = "node"
 
-    package func run(_ rule: CreditCapRule, seed: UInt64 = 1) -> Simulation<SchedulerCore> {
-        var core = SchedulerCore(creditCapRule: rule)
+    package func run(seed: UInt64 = 1) -> Simulation<SchedulerCore> {
+        var core = SchedulerCore()
         core.configure(Self.scope, policy)
         var simulation = Simulation(scheduler: core, sources: sources, seed: seed)
         simulation.run(until: duration)

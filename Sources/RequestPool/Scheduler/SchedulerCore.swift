@@ -49,7 +49,6 @@ package struct SchedulerCore: Sendable {
         var slot: EndpointState.Slot
     }
 
-    package let creditCapRule: CreditCapRule
     /// Wall-clock date of time zero. The owner updates it when the system clock changes.
     package var epoch: Date
     /// Credit earned at the cap and therefore lost, for reporting.
@@ -57,6 +56,8 @@ package struct SchedulerCore: Sendable {
 
     var active: [RequestId: Active] = [:]
     var endpoints: [EndpointId: EndpointState] = [:]
+    /// Free ordinary slots that wait for held requests whose budget is still refilling.
+    var keptSlots: [EndpointId: Set<RequestId>] = [:]
     var now: Time = .zero
     var periods: [ScopeId: PeriodBudget] = [:]
     /// Saved state of scopes that aren't configured yet.
@@ -66,8 +67,7 @@ package struct SchedulerCore: Sendable {
     var scopes: [ScopeId: ScopeState] = [:]
     private var lastId: RequestId = 0
 
-    package init(epoch: Date = Date(timeIntervalSince1970: 0), creditCapRule: CreditCapRule = .qualifyShare) {
-        self.creditCapRule = creditCapRule
+    package init(epoch: Date = Date(timeIntervalSince1970: 0)) {
         self.epoch = epoch
     }
 
@@ -184,13 +184,17 @@ package struct SchedulerCore: Sendable {
 
         let request = active.request
         endpoints[request.endpoint]?.release(active.slot)
+        let (now, date) = (now, date)
 
         for scope in request.periodScopes {
+            let probe = probeResult(of: outcome, in: scope)
             periods[scope]?.settle(
                 id,
                 periodStart: active.periods[scope],
                 isSpent: outcome == .success || outcome == .lost,
-                isSuccess: outcome == .success
+                probe: probe,
+                now: now,
+                date: date
             )
         }
 
@@ -212,7 +216,7 @@ package struct SchedulerCore: Sendable {
         }
     }
 
-    /// Marks a stream's first message: it leaves the opening limit and counts as open.
+    /// Marks a stream's first message: it leaves the opening limit, counts as open, and ends a pause it probed.
     package mutating func streamOpened(_ id: RequestId, at time: Time) {
         move(to: time)
 
@@ -224,6 +228,7 @@ package struct SchedulerCore: Sendable {
         active[id]?.slot = .openStream
         endpoints[request.endpoint]?.release(.opening)
         endpoints[request.endpoint]?.take(.openStream)
+        request.periodScopes.forEach { periods[$0]?.passProbe(id) }
         scopes[request.rateScope]?.budget.recordSuccess(
             cost: request.cost,
             admittedAt: stream.admittedAt,
@@ -241,9 +246,17 @@ package struct SchedulerCore: Sendable {
 
         endpoints[active.request.endpoint]?.release(active.slot)
         scopes[active.request.rateScope]?.budget.refund(active.request.cost)
+        let (now, date) = (now, date)
 
         for scope in active.request.periodScopes {
-            periods[scope]?.settle(id, periodStart: active.periods[scope], isSpent: false, isSuccess: false)
+            periods[scope]?.settle(
+                id,
+                periodStart: active.periods[scope],
+                isSpent: false,
+                probe: .notSent,
+                now: now,
+                date: date
+            )
         }
     }
 
@@ -258,12 +271,13 @@ package struct SchedulerCore: Sendable {
     package mutating func advance(to time: Time) -> Decisions {
         move(to: time)
         var decisions = Decisions()
+        dropExpired(&decisions, isOverdueOnly: true)
 
         repeat {
             while let admission = admitNext() {
                 decisions.admitted.append(admission)
             }
-        } while dropExpired(&decisions)
+        } while dropExpired(&decisions, isOverdueOnly: false)
 
         noteWhatBlocks()
         return decisions
@@ -306,11 +320,18 @@ package struct SchedulerCore: Sendable {
 // MARK: - Events, private
 
 private extension SchedulerCore {
-    mutating func dropExpired(_ decisions: inout Decisions) -> Bool {
+    /// Drops requests past their deadline, or also those that reached it just now.
+    ///
+    /// Overdue ones go before anything is admitted; the rest only if they can't start at this very moment, so a
+    /// wait limit of zero still allows one attempt.
+    @discardableResult
+    mutating func dropExpired(_ decisions: inout Decisions, isOverdueOnly: Bool) -> Bool {
         var dropped = false
 
         for scope in scopeOrder {
-            let expired = scopes[scope]?.waiting.filter { $0.deadline.map { $0 <= now } ?? false } ?? []
+            let expired = scopes[scope]?.waiting.filter { waiting in
+                waiting.deadline.map { isOverdueOnly ? $0 < now : $0 <= now } ?? false
+            } ?? []
 
             for waiting in expired.sorted(by: { $0.id < $1.id }) {
                 decisions.failed.append(Failure(id: waiting.id, reason: expiryReason(waiting)))
@@ -377,6 +398,15 @@ private extension SchedulerCore {
 
         for scope in request.periodScopes where periods[scope] == nil {
             configure(scope, PeriodPolicy())
+        }
+    }
+
+    /// What an attempt says about a pause that `scope` was probing.
+    func probeResult(of outcome: AttemptOutcome, in scope: ScopeId) -> PeriodBudget.ProbeResult {
+        switch outcome {
+        case .success: .passed
+        case let .quota(signal) where signal.window == .period && signal.scope == scope: .refused
+        case .failed, .lost, .quota, .unavailable: .inconclusive
         }
     }
 

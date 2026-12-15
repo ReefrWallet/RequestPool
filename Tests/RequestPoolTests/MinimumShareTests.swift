@@ -7,8 +7,8 @@ struct MinimumShareTests {
     private let weightedShare: (Priority) -> Bool = { !$0.isCritical }
 
     /// A scope where every ordinary slot runs a slow backfill request.
-    private func fullSlots(_ rule: CreditCapRule = .qualifyShare) -> (core: SchedulerCore, running: [RequestId]) {
-        var core = SchedulerCore.make(.known(perSecond: 1000, burst: 100), rule: rule)
+    private func fullSlots() -> (core: SchedulerCore, running: [RequestId]) {
+        var core = SchedulerCore.make(.known(perSecond: 1000, burst: 100))
         let running = (0 ..< 6).map { _ in core.add(request(), at: .zero) }
         precondition(core.admitted(at: .zero) == running)
         return (core, running)
@@ -118,24 +118,22 @@ struct MinimumShareTests {
     // MARK: - Slots
 
     @Test func aHeldRequestTakesTheFirstOrdinarySlotFreed() {
-        for rule in CreditCapRule.allCases {
-            var (core, running) = fullSlots(rule)
-            let held = core.add(request(.balances), at: .seconds(1))
-            var time = Duration.seconds(1)
+        var (core, running) = fullSlots()
+        let held = core.add(request(.balances), at: .seconds(1))
+        var time = Duration.seconds(1)
 
-            for _ in 0 ..< 4 {
-                let id = core.add(request(.critical), at: time)
-                #expect(core.admitted(at: time) == [id])
-                core.finish(id, .success, at: time)
-                time += .milliseconds(100)
-            }
-
-            // Critical requests are waiting too, but the slot belongs to the held one.
-            (0 ..< 4).forEach { _ in _ = core.add(request(.critical), at: time) }
-            _ = core.advance(to: time)
-            core.finish(running[0], .success, at: time)
-            #expect(core.admitted(at: time).first == held, "\(rule)")
+        for _ in 0 ..< 4 {
+            let id = core.add(request(.critical), at: time)
+            #expect(core.admitted(at: time) == [id])
+            core.finish(id, .success, at: time)
+            time += .milliseconds(100)
         }
+
+        // Critical requests are waiting too, but the slot belongs to the held one.
+        (0 ..< 4).forEach { _ in _ = core.add(request(.critical), at: time) }
+        _ = core.advance(to: time)
+        core.finish(running[0], .success, at: time)
+        #expect(core.admitted(at: time).first == held)
     }
 
     @Test func aFreeSlotIsKeptWhileAHeldRequestsBudgetRefills() {
@@ -158,42 +156,27 @@ struct MinimumShareTests {
         #expect(core.admitted(at: .seconds(4.1)) == [held])
     }
 
-    @Test func creditAtTheCapStopsCriticalWorkOnlyUnderTheStrictRule() {
-        var starts: [CreditCapRule: [Duration]] = [:]
+    @Test func creditAtTheCapDoesNotStopCriticalWork() {
+        var (core, _) = fullSlots()
+        _ = core.add(request(.balances), at: .seconds(1))
+        var time = Duration.seconds(1)
 
-        for rule in CreditCapRule.allCases {
-            var (core, running) = fullSlots(rule)
-            _ = core.add(request(.balances), at: .seconds(1))
-            var time = Duration.seconds(1)
-            var last: RequestId?
-
-            for _ in 0 ..< 20 {
-                let id = core.add(request(.critical), at: time)
-                last = id
-
-                if core.admitted(at: time).contains(id) {
-                    core.finish(id, .success, at: time)
-                    starts[rule, default: []].append(time)
-                }
-
-                time += .milliseconds(100)
-            }
-
-            // The held request starts; waiting critical work follows at once.
-            core.finish(running[0], .success, at: .seconds(10))
-            let resumed = core.admitted(at: .seconds(10))
-            #expect(resumed.contains(last ?? 0) == false || rule == .limitCritical)
-            #expect(resumed.count > 1 || rule == .qualifyShare)
+        for _ in 0 ..< 20 {
+            let id = core.add(request(.critical), at: time)
+            #expect(core.admitted(at: time) == [id])
+            core.finish(id, .success, at: time)
+            time += .milliseconds(100)
         }
 
-        #expect(starts[.qualifyShare]?.count == 20)
-        #expect(starts[.limitCritical]?.count == 4)
+        // Credit past the cap is lost, so the share holds only while ordinary slots free up.
+        #expect(core.credit(scope) == 1)
+        #expect(core.lostCredit[scope] == 4)
     }
 
     /// Eight slow responses; then one of the extra slots frees.
-    @Test(arguments: CreditCapRule.allCases, [false, true])
-    func aSubmissionWaitsForAnExtraSlot(rule: CreditCapRule, isCreditAtCap: Bool) {
-        var (core, running) = fullSlots(rule)
+    @Test(arguments: [false, true])
+    func aSubmissionTakesTheFirstExtraSlotFreed(isCreditAtCap: Bool) {
+        var (core, running) = fullSlots()
         let held = core.add(request(.balances), at: .seconds(1))
 
         if isCreditAtCap {
@@ -211,15 +194,11 @@ struct MinimumShareTests {
 
         let submission = core.add(request(.critical), at: .seconds(2))
         #expect(core.admitted(at: .seconds(2)).isEmpty)
-
         core.finish(slow[0], .success, at: .seconds(3))
-        let mustWait = rule == .limitCritical && isCreditAtCap
-        #expect(core.admitted(at: .seconds(3)) == (mustWait ? [] : [submission]))
-        #expect(core.slotsInUse(node).extra == (mustWait ? 1 : 2))
+        #expect(core.admitted(at: .seconds(3)) == [submission])
 
         core.finish(running[0], .success, at: .seconds(9))
-        #expect(core.admitted(at: .seconds(9)).first == held || !isCreditAtCap && rule == .limitCritical)
-        #expect(core.waitingCount == 0)
+        #expect(core.admitted(at: .seconds(9)) == [held])
     }
 
     // MARK: - Scopes
@@ -321,7 +300,7 @@ struct MinimumShareTests {
     @Test(arguments: [false, true])
     func sharesReachTheirTargetsUnderContention(mixedCosts: Bool) {
         let workload = Workload.saturated(mixedCosts: mixedCosts, duration: .hours(mixedCosts ? 4 : 1))
-        let report = Report(workload.run(.qualifyShare), to: workload.duration)
+        let report = Report(workload.run(), to: workload.duration)
         let largest = workload.policy.largestCost
 
         #expect(abs(report.weightedShare - 0.2) < 0.01)

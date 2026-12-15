@@ -13,6 +13,16 @@ package struct PeriodBudget: Sendable {
         package fileprivate(set) var spent = 0
     }
 
+    /// What a trial request says about a pause whose end isn't known.
+    enum ProbeResult {
+        /// The server may have seen it, but its reply doesn't tell. Waits as long again.
+        case inconclusive
+        case notSent
+        case passed
+        /// Still exhausted or banned; ``recordExhaustion(until:admittedAt:now:date:)`` follows.
+        case refused
+    }
+
     package let policy: PeriodPolicy
     package private(set) var pausedUntil: Date?
     package private(set) var usage: Usage?
@@ -86,15 +96,17 @@ package struct PeriodBudget: Sendable {
     }
 
     /// Settles the credit reserved in the period starting at `periodStart`.
-    mutating func settle(_ id: RequestId, periodStart: Date?, isSpent: Bool, isSuccess: Bool) {
-        // Only the trial's success ends the pause; others were sent before it.
+    mutating func settle(
+        _ id: RequestId,
+        periodStart: Date?,
+        isSpent: Bool,
+        probe: ProbeResult,
+        now: Time,
+        date: Date
+    ) {
+        // Other requests were sent before the pause and say nothing about it.
         if trialId == id {
-            trialId = nil
-
-            if isSuccess {
-                trialDelay = nil
-                pausedUntil = nil
-            }
+            settleProbe(probe, now: now, date: date)
         }
 
         // A credit belongs to the period its request was sent in.
@@ -107,6 +119,17 @@ package struct PeriodBudget: Sendable {
         if isSpent {
             self.usage?.spent += 1
         }
+    }
+
+    /// Ends the pause if `id` was its trial.
+    mutating func passProbe(_ id: RequestId) {
+        guard trialId == id else {
+            return
+        }
+
+        pausedUntil = nil
+        trialDelay = nil
+        trialId = nil
     }
 
     mutating func recordExhaustion(until end: Date?, admittedAt: Time, now: Time, date: Date) {
@@ -148,5 +171,18 @@ package struct PeriodBudget: Sendable {
         }
 
         self.usage?.spent = usage.spent + usage.reserved
+    }
+
+    private mutating func settleProbe(_ result: ProbeResult, now: Time, date: Date) {
+        switch result {
+        case .inconclusive:
+            pausedAt = now
+            pausedUntil = trialDelay.map { date.addingTimeInterval($0) }
+            trialId = nil
+        case .notSent, .refused:
+            trialId = nil
+        case .passed:
+            trialId.map { passProbe($0) }
+        }
     }
 }

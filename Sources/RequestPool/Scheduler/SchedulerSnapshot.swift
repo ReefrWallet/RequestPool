@@ -6,6 +6,10 @@ package struct SchedulerSnapshot: Codable, Equatable, Sendable {
         var pausedUntil: Date?
         var trialDelay: TimeInterval?
         var usage: PeriodBudget.Usage?
+
+        func isRelevant(at date: Date) -> Bool {
+            trialDelay != nil || usage != nil || pausedUntil.map { $0 > date } == true
+        }
     }
 
     /// Shorter pauses aren't worth saving.
@@ -26,7 +30,10 @@ package protocol SchedulerStore: Sendable {
 
 package extension SchedulerCore {
     var snapshot: SchedulerSnapshot {
+        // Scopes not configured since launch keep what was saved for them.
         var snapshot = SchedulerSnapshot()
+        snapshot.periods = restored.periods.filter { $0.value.isRelevant(at: date) }
+        snapshot.ratePauses = restored.ratePauses.filter { $0.value > date }
 
         for (scope, period) in periods {
             let entry = SchedulerSnapshot.Period(

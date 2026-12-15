@@ -48,7 +48,7 @@ struct Row {
 }
 
 let header = [
-    "Rule", "Submission p95", "Submission max", "Balance p95", "Weighted share", "Backfill share", "Rate used",
+    "Scheduler", "Submission p95", "Submission max", "Balance p95", "Weighted share", "Backfill share", "Rate used",
     "Ordinary slots used", "Extra slots used", "Weighted shortfall", "Backfill shortfall",
     "Weighted cost ahead of a submission", "Credit lost"
 ]
@@ -73,18 +73,16 @@ for (make, submissions) in workloads {
     print(line(header))
     print(line(header.map { _ in "---" }))
 
-    for rule in [CreditCapRule.qualifyShare, .limitCritical] {
-        let runs = zip(variants, seeds).map { $0.run(rule, seed: $1) }
-        let row = Row(
-            label: rule.rawValue,
-            reports: zip(runs, variants).map { Report($0, from: start, to: $1.duration) },
-            workload: variants[0],
-            submissions: submissions,
-            lostCredit: runs.reduce(0) { $0 + $1.scheduler.lostCredit.values.reduce(0, +) } / Double(seeds.count)
-        )
+    let runs = zip(variants, seeds).map { $0.run(seed: $1) }
+    let row = Row(
+        label: "RequestPool",
+        reports: zip(runs, variants).map { Report($0, from: start, to: $1.duration) },
+        workload: variants[0],
+        submissions: submissions,
+        lostCredit: runs.reduce(0) { $0 + $1.scheduler.lostCredit.values.reduce(0, +) } / Double(seeds.count)
+    )
 
-        print(line(row.columns))
-    }
+    print(line(row.columns))
 
     let gates = zip(variants, seeds).compactMap { $0.runRateGate(seed: $1) }
     let today = Row(

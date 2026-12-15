@@ -59,7 +59,6 @@ package actor RequestScheduler<C: Clock> where C.Duration == Duration {
 
     package init(
         clock: C,
-        creditCapRule: CreditCapRule = .qualifyShare,
         store: (any SchedulerStore)? = nil,
         date: @escaping @Sendable () -> Date = { Date() },
         willDispatch: (@Sendable () async -> Void)? = nil
@@ -69,7 +68,7 @@ package actor RequestScheduler<C: Clock> where C.Duration == Duration {
         self.store = store
         self.willDispatch = willDispatch
         start = clock.now
-        core = SchedulerCore(epoch: date(), creditCapRule: creditCapRule)
+        core = SchedulerCore(epoch: date())
 
         if let snapshot = store?.load() {
             core.restore(snapshot)
@@ -177,9 +176,14 @@ package actor RequestScheduler<C: Clock> where C.Duration == Duration {
 
         try await withCheckedThrowingContinuation { continuation in
             waiters[id] = Waiter(continuation: continuation, ticket: ticket)
+
             // Covers a cancellation that came before the waiter was stored.
-            dropCancelled()
-            update()
+            if ticket.isCancelled {
+                dropCancelled()
+            } else {
+                // At the time it was queued, or a wait limit of zero would already have passed.
+                update(at: time)
+            }
         }
 
         return id
@@ -224,8 +228,8 @@ package actor RequestScheduler<C: Clock> where C.Duration == Duration {
         return now
     }
 
-    private func update() {
-        let decisions = core.advance(to: synchronize())
+    private func update(at time: Time? = nil) {
+        let decisions = core.advance(to: time ?? synchronize())
 
         // Saved before anyone may send, so a credit is never spent unrecorded.
         if let store {

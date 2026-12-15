@@ -156,11 +156,3 @@ extension PeriodPolicy.Period {
         Self.calendar.dateInterval(of: self == .day ? .day : .month, for: date)!
     }
 }
-
-/// What to do when credit reaches its cap while the held request still waits for a slot.
-public enum CreditCapRule: String, CaseIterable, Sendable {
-    /// Critical requests of that scope stop until the held request starts.
-    case limitCritical
-    /// Excess credit is lost: the weighted share holds only while ordinary slots free up.
-    case qualifyShare
-}
