@@ -4,10 +4,14 @@ import Foundation
 public struct EndpointPolicy: Equatable, Sendable {
     /// Extra slots only critical requests can use.
     public var criticalSlots: Int
+    /// Streams that may exist at once, counting those still opening or waiting to.
     public var openStreams: Int
+    /// Streams that may be opening at once.
     public var openingStreams: Int
+    /// Requests of any priority that may run at once.
     public var slots: Int
 
+    /// Creates a policy. Streams never use request slots.
     public init(slots: Int = 6, criticalSlots: Int = 2, openingStreams: Int = 2, openStreams: Int = 50) {
         precondition(slots > 0 && criticalSlots >= 0 && openingStreams > 0 && openStreams > 0)
         self.criticalSlots = criticalSlots
@@ -19,10 +23,14 @@ public struct EndpointPolicy: Equatable, Sendable {
 
 /// Token bucket of one rate scope, in the provider's own units.
 public struct RatePolicy: Equatable, Sendable {
+    /// A rate the server is known to allow.
     public struct Limit: Equatable, Sendable {
+        /// Most cost that may be admitted at one moment.
         public let burst: Double
+        /// Cost allowed per second.
         public let perSecond: Double
 
+        /// Creates a limit. Over any time `t`, at most `burst + perSecond * t` is admitted.
         public init(perSecond: Double, burst: Double) {
             precondition(perSecond.isFinite && perSecond > 0 && burst.isFinite && burst > 0)
             self.burst = burst
@@ -30,18 +38,24 @@ public struct RatePolicy: Equatable, Sendable {
         }
     }
 
+    /// What to do with a batch that costs more than ``RatePolicy/largestCost``.
     public enum Oversize: Equatable, Sendable {
+        /// Refuse it before sending.
         case reject
+        /// Send it as several batches. See ``RatePolicy/batches(callCount:)``.
         case split
     }
 
     /// Lowest rate that throttling reaches.
     public let floor: Double
+    /// Most that one request may cost.
     public let largestCost: Double
     /// `nil` when the server's limit isn't known: only slots hold requests back until it complains.
     public let limit: Limit?
+    /// How larger batches are handled.
     public let oversize: Oversize
 
+    /// A policy for a server whose limit isn't known.
     public static func adaptive(
         floor: Double = 0.25,
         largestCost: Double = 1,
@@ -50,6 +64,9 @@ public struct RatePolicy: Equatable, Sendable {
         RatePolicy(floor: floor, largestCost: largestCost, limit: nil, oversize: oversize)
     }
 
+    /// A policy for a server with a known limit.
+    ///
+    /// - Parameter floor: Defaults to an eighth of `perSecond`.
     public static func known(
         perSecond: Double,
         burst: Double,
@@ -94,15 +111,22 @@ public struct RatePolicy: Equatable, Sendable {
 
 /// A daily or monthly allowance, or a ban. Never affects the rate.
 public struct PeriodPolicy: Equatable, Sendable {
+    /// How often an allowance renews, in UTC.
     public enum Period: String, Codable, Sendable {
+        /// Renews at midnight.
         case day
+        /// Renews at midnight on the first.
         case month
     }
 
+    /// Requests allowed per day or month. Only successful or lost ones use a credit.
     public struct Allowance: Equatable, Sendable {
+        /// Requests allowed per period.
         public let credits: Int
+        /// How often the credits renew.
         public let period: Period
 
+        /// Creates an allowance.
         public init(credits: Int, per period: Period) {
             precondition(credits > 0)
             self.credits = credits
@@ -113,6 +137,7 @@ public struct PeriodPolicy: Equatable, Sendable {
     /// Credits counted here; `nil` relies on the provider's refusals alone.
     public let allowance: Allowance?
 
+    /// Creates a policy, by default one that only follows the provider's refusals.
     public init(allowance: Allowance? = nil) {
         self.allowance = allowance
     }

@@ -3,12 +3,15 @@ import Foundation
 
 /// A server that requests are sent to; owns the request slots. Usually an origin.
 public struct EndpointId: Hashable, Sendable, ExpressibleByStringLiteral {
+    /// The name that tells endpoints apart, such as `https://api.example.com`.
     public let value: String
 
+    /// Creates an ID from a name. Equal names are the same endpoint.
     public init(_ value: String) {
         self.value = value
     }
 
+    /// Creates an ID from a string literal.
     public init(stringLiteral value: String) {
         self.init(value)
     }
@@ -16,12 +19,15 @@ public struct EndpointId: Hashable, Sendable, ExpressibleByStringLiteral {
 
 /// Whatever a quota is counted against: an IP, an API key, a project. Can span several endpoints.
 public struct ScopeId: Codable, Hashable, Sendable, ExpressibleByStringLiteral {
+    /// The name that tells scopes apart. Appears in logs and saved state, so it must not contain a secret.
     public let value: String
 
+    /// Creates an ID from a name without secrets. Equal names share one quota.
     public init(_ value: String) {
         self.value = value
     }
 
+    /// Creates an ID from a string literal without secrets.
     public init(stringLiteral value: String) {
         self.init(value)
     }

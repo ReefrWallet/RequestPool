@@ -16,6 +16,7 @@ opt_in_rules:
   - contains_over_filter_count
   - explicit_init
   - final_class
+  - missing_docs
   - opening_scope_newline
   - pattern_matching_keywords
   - short_guard_let
@@ -40,6 +41,13 @@ line_length:
   ignores_interpolated_strings: true
   ignores_function_declarations: false
   ignores_urls: true
+
+missing_docs:
+  warning: [open, public]
+  excludes_extensions: false
+  excludes_inherited_types: false
+  excludes_trivial_init: false
+  evaluate_effective_access_control_level: false
 
 nesting:
   type_level:

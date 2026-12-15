@@ -5,17 +5,23 @@ import RequestPool
 /// It has no critical priority (submissions share the interactive lane), counts calls rather than cost, and
 /// limits no concurrency.
 package struct RateGateModel: SimulatedScheduler {
-    package enum Lane: Double, CaseIterable, Sendable {
-        case approvals = 4
-        case backfill = 1
-        case balances = 8
-        case interactive = 16
-        case nfts = 2
-        // Also weighs 8; raw values must differ.
-        case polling = 8.000001
+    package enum Lane: CaseIterable, Comparable, Sendable {
+        case approvals
+        case backfill
+        case balances
+        case interactive
+        case nfts
+        case polling
 
         var weight: Double {
-            rawValue.rounded()
+            switch self {
+            case .approvals: 4
+            case .backfill: 1
+            case .balances: 8
+            case .interactive: 16
+            case .nfts: 2
+            case .polling: 8
+            }
         }
     }
 
@@ -68,8 +74,8 @@ package struct RateGateModel: SimulatedScheduler {
         now = time
 
         let lane = queues.filter { !$0.value.isEmpty }.keys.min { lhs, rhs in
-            let (left, right) = (passes[lhs] ?? 0, passes[rhs] ?? 0)
-            return left == right ? lhs.rawValue > rhs.rawValue : left < right
+            // The real gate leaves ties between equal weights to dictionary order; a model has to repeat.
+            (passes[lhs] ?? 0, -lhs.weight, lhs) < (passes[rhs] ?? 0, -rhs.weight, rhs)
         }
 
         guard now >= nextAllowed, let lane, let waiter = queues[lane]?.removeFirst() else {
