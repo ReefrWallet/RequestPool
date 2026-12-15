@@ -78,7 +78,7 @@ custom_rules:
 
   final_class:
     name: "Final Class"
-    regex: '(?<!final\s)class(?!\s(func|var))(?=[^\{\n]*[\{])'
+    regex: '(?<!final\s)\bclass\b(?!\s(func|var))(?=[^\{\n]*[\{])'
     message: "Mark class as final. Or disable the rule."
     severity: warning
 

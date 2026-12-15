@@ -2,41 +2,34 @@ import Foundation
 
 /// What one attempt produced.
 package struct Attempt<Value: Sendable>: Sendable {
+    /// Whether it must not be sent again, whatever the replay policy says.
+    package var isFinal = false
+    /// Whether a quota refusal came inside a reply rather than as HTTP 429.
+    package var isInBand = false
     package let outcome: AttemptOutcome
     package let result: Result<Value, any Error>
 
-    package init(_ outcome: AttemptOutcome, _ result: Result<Value, any Error>) {
+    package init(
+        _ outcome: AttemptOutcome,
+        _ result: Result<Value, any Error>,
+        isFinal: Bool = false,
+        isInBand: Bool = false
+    ) {
+        self.isFinal = isFinal
+        self.isInBand = isInBand
         self.outcome = outcome
         self.result = result
     }
 }
 
-/// Which failed attempts may be sent again. Spent allowances, bans and lost replies never are.
-package struct ReplayPolicy: Equatable, Sendable {
-    package static let never = ReplayPolicy(retries: 0, onQuota: false, onUnavailable: false)
-    package static let reads = ReplayPolicy(retries: 3, onQuota: true, onUnavailable: true)
-
-    package var onQuota: Bool
-    package var onUnavailable: Bool
-    package var retries: Int
-
-    package init(retries: Int, onQuota: Bool, onUnavailable: Bool) {
-        self.onQuota = onQuota
-        self.onUnavailable = onUnavailable
-        self.retries = retries
-    }
-
-    func allows(_ outcome: AttemptOutcome, retry: Int) -> Bool {
-        guard retry < retries else {
-            return false
-        }
-
-        return switch outcome {
-        case .failed, .lost, .success: false
-        case let .quota(signal): onQuota && signal.window == .rate
-        case .unavailable: onUnavailable
-        }
-    }
+/// Where a request is, for status reporting.
+package enum RequestPhase: Equatable, Sendable {
+    case queued
+    case running
+    /// One attempt ended. Another ``queued`` may follow.
+    case settled(AttemptOutcome)
+    /// Left the queue without being sent.
+    case withdrawn
 }
 
 /// Runs requests when ``SchedulerCore`` admits them. Adds the clock, waiting callers and cancellation.
@@ -49,6 +42,9 @@ package actor RequestScheduler<C: Clock> where C.Duration == Duration {
     private let clock: C
     private var core: SchedulerCore
     private let date: @Sendable () -> Date
+    private var limits: [ScopeId: ScopeLimit] = [:]
+    /// Called when a scope is paused, slowed or restored.
+    private let onLimits: (@Sendable ([ScopeId: ScopeLimit]) -> Void)?
     private var savedSnapshot: SchedulerSnapshot
     private let start: C.Instant
     private let store: (any SchedulerStore)?
@@ -61,10 +57,12 @@ package actor RequestScheduler<C: Clock> where C.Duration == Duration {
         clock: C,
         store: (any SchedulerStore)? = nil,
         date: @escaping @Sendable () -> Date = { Date() },
+        onLimits: (@Sendable ([ScopeId: ScopeLimit]) -> Void)? = nil,
         willDispatch: (@Sendable () async -> Void)? = nil
     ) {
         self.clock = clock
         self.date = date
+        self.onLimits = onLimits
         self.store = store
         self.willDispatch = willDispatch
         start = clock.now
@@ -98,6 +96,16 @@ package actor RequestScheduler<C: Clock> where C.Duration == Duration {
         core.configure(scope, policy)
     }
 
+    /// Applies an endpoint's policies to whatever isn't configured yet. The first policy of a scope stays.
+    package func register(_ endpoint: RequestEndpoint) {
+        core.configureIfNeeded(endpoint, at: synchronize())
+    }
+
+    package func usage(of scope: PeriodScope) -> AllowanceUsage? {
+        core.configureIfNeeded(scope, at: synchronize())
+        return core.usage(of: scope.id)
+    }
+
     @discardableResult
     package func reconcile(_ scope: ScopeId, spent: Int) -> Bool {
         let isApplied = core.reconcile(scope, spent: spent, at: synchronize())
@@ -113,7 +121,54 @@ package actor RequestScheduler<C: Clock> where C.Duration == Duration {
         _ request: ScheduledRequest,
         replay: ReplayPolicy = .never,
         waitLimit: Duration = .seconds(60),
+        onPhase: (@Sendable (RequestPhase) -> Void)? = nil,
         operation: @Sendable () async -> Attempt<Value>
+    ) async throws -> Value {
+        try await run(request, replay: replay, waitLimit: waitLimit, onPhase: onPhase) { _ in await operation() }
+    }
+
+    /// Like ``perform(_:replay:waitLimit:onPhase:operation:)``, for a stream that lasts as long as `operation`.
+    ///
+    /// `operation` awaits the closure it is given at its first message. From then on it is never sent again.
+    package func performStream<Value: Sendable>(
+        _ request: ScheduledRequest,
+        replay: ReplayPolicy = .never,
+        waitLimit: Duration = .seconds(60),
+        onPhase: (@Sendable (RequestPhase) -> Void)? = nil,
+        operation: @Sendable (_ opened: @escaping @Sendable () async -> Void) async -> Attempt<Value>
+    ) async throws -> Value {
+        precondition(request.kind == .stream)
+
+        return try await run(request, replay: replay, waitLimit: waitLimit, onPhase: onPhase) { id in
+            var attempt = await operation { [weak self] in
+                await self?.streamOpened(id)
+            }
+
+            if await self.state.isOpenStream(id) {
+                attempt.isFinal = true
+            }
+
+            return attempt
+        }
+    }
+
+    // MARK: - Private
+
+    private var now: Time {
+        start.duration(to: clock.now)
+    }
+
+    private func streamOpened(_ id: RequestId) {
+        core.streamOpened(id, at: synchronize())
+        update()
+    }
+
+    private func run<Value: Sendable>(
+        _ request: ScheduledRequest,
+        replay: ReplayPolicy,
+        waitLimit: Duration,
+        onPhase: (@Sendable (RequestPhase) -> Void)?,
+        operation: @Sendable (RequestId) async -> Attempt<Value>
     ) async throws -> Value {
         let ticket = DispatchTicket()
 
@@ -124,21 +179,34 @@ package actor RequestScheduler<C: Clock> where C.Duration == Duration {
 
             while true {
                 let waitStart = now
-                let id = try await admission(of: request, ticket: ticket, notBefore: notBefore, waitLimit: remaining)
+                onPhase?(.queued)
+                let id: RequestId
+
+                do {
+                    id = try await admission(of: request, ticket: ticket, notBefore: notBefore, waitLimit: remaining)
+                } catch {
+                    onPhase?(.withdrawn)
+                    throw error
+                }
+
                 remaining = max(.zero, remaining - (now - waitStart))
                 await willDispatch?()
 
                 guard ticket.claimDispatch() else {
                     core.withdraw(id, at: synchronize())
                     update()
+                    onPhase?(.withdrawn)
                     throw failure(.cancelled, ticket: ticket)
                 }
 
-                let attempt = await operation()
+                onPhase?(.running)
+                let attempt = await operation(id)
                 core.finish(id, attempt.outcome, at: synchronize())
                 update()
+                onPhase?(.settled(attempt.outcome))
 
-                guard replay.allows(attempt.outcome, retry: retry) else {
+                guard !attempt.isFinal,
+                      replay.allows(attempt.outcome, isInBand: attempt.isInBand, retry: retry) else {
                     return try attempt.result.get()
                 }
 
@@ -152,12 +220,6 @@ package actor RequestScheduler<C: Clock> where C.Duration == Duration {
             ticket.cancel()
             Task { await self.dropCancelled() }
         }
-    }
-
-    // MARK: - Private
-
-    private var now: Time {
-        start.duration(to: clock.now)
     }
 
     private func admission(
@@ -241,15 +303,31 @@ package actor RequestScheduler<C: Clock> where C.Duration == Duration {
             }
         }
 
+        publishLimits()
         decisions.admitted.forEach { resume($0.id) }
         decisions.failed.forEach { resume($0.id, throwing: $0.reason) }
         scheduleWake()
     }
 
+    private func publishLimits() {
+        guard let onLimits else {
+            return
+        }
+
+        let current = core.limits
+
+        if current != limits {
+            limits = current
+            onLimits(current)
+        }
+    }
+
     private func scheduleWake() {
         wakeTask?.cancel()
+        // Without waiting requests, only an observer needs to hear that a pause ended.
+        let wakes = [core.nextWake(), onLimits == nil ? nil : core.nextResume()]
 
-        guard let wake = core.nextWake() else {
+        guard let wake = wakes.compactMap(\.self).min() else {
             wakeTask = nil
             return
         }

@@ -64,7 +64,7 @@ final class ManualClock: Clock, @unchecked Sendable {
 }
 
 /// Waits until `condition` holds, for tests whose tasks need a moment to get there.
-func eventually(_ condition: () async -> Bool) async -> Bool {
+nonisolated(nonsending) func eventually(_ condition: nonisolated(nonsending) () async -> Bool) async -> Bool {
     for _ in 0 ..< 2000 {
         if await condition() {
             return true

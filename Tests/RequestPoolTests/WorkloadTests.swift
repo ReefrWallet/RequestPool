@@ -25,10 +25,15 @@ struct WorkloadTests {
 
     // MARK: - Acceptance
 
-    @Test func equalCostsMeetTheCriteria() throws {
-        let workload = Workload.fiveAccounts(mixedCosts: false)
-        let report = Report(workload.run(), from: .seconds(60), to: workload.duration)
-        let today = Report(try #require(workload.runRateGate()), from: .seconds(60), to: workload.duration)
+    @Test func equalCostsMeetTheCriteria() async throws {
+        let reports = await simulate {
+            let workload = Workload.fiveAccounts(mixedCosts: false)
+            let today = workload.runRateGate().map { Report($0, from: .seconds(60), to: workload.duration) }
+            return (Report(workload.run(), from: .seconds(60), to: workload.duration), today)
+        }
+
+        let report = reports.0
+        let today = try #require(reports.1)
         let interval = 0.1
 
         #expect(try #require(report.waits["critical"]).p95 <= 2 * interval)
@@ -40,13 +45,14 @@ struct WorkloadTests {
     // MARK: - Any workload
 
     @Test(arguments: 1 ... 12)
-    func randomRunsKeepEveryLimit(seed: UInt64) {
-        let policy = RatePolicy.known(perSecond: 20, burst: 20, largestCost: 10)
-        var core = SchedulerCore()
-        core.configure(Workload.scope, policy)
-        var simulation = Simulation(scheduler: core, sources: randomSources(seed: seed), seed: seed)
-        simulation.run(until: .seconds(900))
-        let log = simulation.log
+    func randomRunsKeepEveryLimit(seed: UInt64) async {
+        let log = await simulate {
+            var core = SchedulerCore()
+            core.configure(Workload.scope, .known(perSecond: 20, burst: 20, largestCost: 10))
+            var simulation = Simulation(scheduler: core, sources: randomSources(seed: seed), seed: seed)
+            simulation.run(until: .seconds(900))
+            return simulation.log
+        }
 
         // Bucket: cost admitted since any moment is at most burst + rate × time.
         var level = 20.0
@@ -77,22 +83,27 @@ struct WorkloadTests {
 
     /// Slots never bind here, so the targets apply in full.
     @Test(arguments: 1 ... 12)
-    func randomRunsStayCloseToTheSharesOwed(seed: UInt64) {
-        var core = SchedulerCore()
-        core.configure(Workload.endpoint, EndpointPolicy(slots: 1000))
-        core.configure(Workload.scope, .known(perSecond: 20, burst: 20, largestCost: 10))
-        var simulation = Simulation(scheduler: core, sources: randomSources(seed: seed), seed: seed)
-        simulation.run(until: .seconds(2000))
-        let report = Report(simulation, to: .seconds(2000))
+    func randomRunsStayCloseToTheSharesOwed(seed: UInt64) async {
+        let (weighted, backfill) = await simulate {
+            var core = SchedulerCore()
+            core.configure(Workload.endpoint, EndpointPolicy(slots: 1000))
+            core.configure(Workload.scope, .known(perSecond: 20, burst: 20, largestCost: 10))
+            var simulation = Simulation(scheduler: core, sources: randomSources(seed: seed), seed: seed)
+            simulation.run(until: .seconds(2000))
+            let report = Report(simulation, to: .seconds(2000))
+            return (
+                report.largestShortfall(target: 0.2) { !$0.isCritical },
+                report.largestShortfall(target: 1 / 270) { $0 == .backfill }
+            )
+        }
 
-        #expect(report.largestShortfall(target: 0.2) { !$0.isCritical } <= Self.cap * 10)
+        #expect(weighted <= Self.cap * 10)
         // Two levels of sharing add up, so the lowest priority can trail by slightly more than one request.
-        #expect(report.largestShortfall(target: 1 / 270) { $0 == .backfill } <= 1.5 * 10)
+        #expect(backfill <= 1.5 * 10)
     }
 
-    @Test func runsRepeatExactly() {
-        let workload = Workload.allSlotsBusy()
-        let runs = (0 ..< 2).map { _ in workload.run().log.map(\.admission) }
+    @Test func runsRepeatExactly() async {
+        let runs = await simulate { (0 ..< 2).map { _ in Workload.allSlotsBusy().run().log.map(\.admission) } }
         #expect(runs[0] == runs[1])
     }
 

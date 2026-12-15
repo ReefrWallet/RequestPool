@@ -50,6 +50,8 @@ public enum AttemptOutcome: Equatable, Sendable {
     case success
     /// HTTP 503. Says nothing about quota.
     case unavailable(retryAfter: Duration?)
+    /// The request never left this device, for example because no connection could be made.
+    case unreachable
 }
 
 /// Why a request didn't go out.

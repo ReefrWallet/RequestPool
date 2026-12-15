@@ -4,8 +4,6 @@ import RequestPoolSimulation
 import Testing
 
 struct MinimumShareTests {
-    private let weightedShare: (Priority) -> Bool = { !$0.isCritical }
-
     /// A scope where every ordinary slot runs a slow backfill request.
     private func fullSlots() -> (core: SchedulerCore, running: [RequestId]) {
         var core = SchedulerCore.make(.known(perSecond: 1000, burst: 100))
@@ -298,14 +296,16 @@ struct MinimumShareTests {
     // MARK: - Long runs
 
     @Test(arguments: [false, true])
-    func sharesReachTheirTargetsUnderContention(mixedCosts: Bool) {
+    func sharesReachTheirTargetsUnderContention(mixedCosts: Bool) async {
         let workload = Workload.saturated(mixedCosts: mixedCosts, duration: .hours(mixedCosts ? 4 : 1))
-        let report = Report(workload.run(), to: workload.duration)
-        let largest = workload.policy.largestCost
+        let (report, shortfall) = await simulate {
+            let report = Report(workload.run(), to: workload.duration)
+            return (report, report.largestShortfall(target: 0.2) { !$0.isCritical })
+        }
 
         #expect(abs(report.weightedShare - 0.2) < 0.01)
         #expect(abs(report.share("backfill") * 270 - 1) < 0.1)
         #expect(report.rateUse(perSecond: 10) > 0.95)
-        #expect(report.largestShortfall(target: 0.2, where: weightedShare) <= largest)
+        #expect(shortfall <= workload.policy.largestCost)
     }
 }

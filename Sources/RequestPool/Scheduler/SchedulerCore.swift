@@ -105,6 +105,11 @@ package struct SchedulerCore: Sendable {
         scopes[scope]?.credit ?? 0
     }
 
+    /// Whether a stream has delivered its first message and is still running.
+    package func isOpenStream(_ id: RequestId) -> Bool {
+        active[id]?.slot == .openStream
+    }
+
     package func heldRequest(_ scope: ScopeId) -> RequestId? {
         scopes[scope]?.hold?.id
     }
@@ -203,7 +208,7 @@ package struct SchedulerCore: Sendable {
         let admittedAt = isOpenStream ? now : active.admittedAt
 
         switch outcome {
-        case .failed, .lost, .unavailable:
+        case .failed, .lost, .unavailable, .unreachable:
             return
         case let .quota(signal):
             recordQuota(signal, request: request, admittedAt: admittedAt)
@@ -371,21 +376,6 @@ private extension SchedulerCore {
         return state.openStreams + state.openingStreams + queued >= state.policy.openStreams
     }
 
-    mutating func move(to time: Time) {
-        precondition(time >= now, "Time can't go back")
-        now = time
-
-        for scope in scopeOrder {
-            scopes[scope]?.budget.advance(to: now)
-        }
-
-        let date = date
-
-        for scope in periods.keys {
-            periods[scope]?.advance(to: date)
-        }
-    }
-
     /// Creates default policies for scopes and endpoints that weren't configured.
     mutating func prepare(_ request: ScheduledRequest) {
         if endpoints[request.endpoint] == nil {
@@ -407,6 +397,7 @@ private extension SchedulerCore {
         case .success: .passed
         case let .quota(signal) where signal.window == .period && signal.scope == scope: .refused
         case .failed, .lost, .quota, .unavailable: .inconclusive
+        case .unreachable: .notSent
         }
     }
 
@@ -439,6 +430,21 @@ private extension SchedulerCore {
 }
 
 extension SchedulerCore {
+    mutating func move(to time: Time) {
+        precondition(time >= now, "Time can't go back")
+        now = time
+
+        for scope in scopeOrder {
+            scopes[scope]?.budget.advance(to: now)
+        }
+
+        let date = date
+
+        for scope in periods.keys {
+            periods[scope]?.advance(to: date)
+        }
+    }
+
     func date(of time: Time) -> Date {
         epoch.addingTimeInterval(time.inSeconds)
     }

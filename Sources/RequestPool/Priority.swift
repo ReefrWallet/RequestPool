@@ -3,6 +3,9 @@ public struct Priority: Hashable, Sendable {
     /// Served before all weighted work. Meant for signing preparation and submission only.
     public static let critical = Priority(name: "critical", weight: nil)
 
+    /// Used when the caller sets none. Weighs 16.
+    public static let standard = Priority(name: "standard", weight: 16)
+
     /// Identifies the priority in logs and reports.
     public let name: String
     /// Relative share of a rate scope's cost; `nil` for ``critical``.

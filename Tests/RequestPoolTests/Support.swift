@@ -63,3 +63,13 @@ extension Duration {
         .seconds(hours * 3600)
     }
 }
+
+private let simulationQueue = DispatchQueue(label: "Simulation", qos: .utility)
+
+/// Runs a long simulation on a thread of its own. On Swift's few task threads it would stall every test that
+/// uses a real clock, for seconds.
+func simulate<Value: Sendable>(_ body: @escaping @Sendable () -> Value) async -> Value {
+    await withCheckedContinuation { continuation in
+        simulationQueue.async { continuation.resume(returning: body()) }
+    }
+}
