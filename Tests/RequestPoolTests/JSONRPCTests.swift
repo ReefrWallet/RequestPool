@@ -27,6 +27,11 @@ struct JSONRPCTests {
             .init(code: -32005, message: "slow down", data: Data(#"{"retry_after":2}"#.utf8)),
             .rate("rate", end: .after(.seconds(2)))
         ),
+        (
+            .init(code: -32005, message: "slow down", data: Data(#"{"rate":{"allowed_rps":0.5}}"#.utf8)),
+            .rate("rate", allowedRate: 0.5)
+        ),
+        (.init(code: 429, message: "slow down", data: Data(#"{"allowed_rps":0}"#.utf8)), .rate("rate")),
         (.init(code: -32005, message: "limit exceeded"), nil),
         (.init(code: -32005, message: "query returned more than 10000 results"), nil),
         (.init(code: -32602, message: "block range too large, rate limit applies"), nil),

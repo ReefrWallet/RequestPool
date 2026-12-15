@@ -55,7 +55,8 @@ public struct RatePolicy: Equatable, Sendable {
     /// How larger batches are handled.
     public let oversize: Oversize
 
-    /// A policy for a server whose limit isn't known.
+    /// A policy for a server whose limit isn't known. Its first refusal sets 1 per second, or `floor` if that is
+    /// higher; each further one halves the rate.
     public static func adaptive(
         floor: Double = 0.25,
         largestCost: Double = 1,

@@ -20,6 +20,8 @@ public struct QuotaSignal: Equatable, Sendable {
         case rate
     }
 
+    /// Cost per second the provider says it allows, if it does. Only a rate refusal uses it.
+    public var allowedRate: Double?
     /// When the scope may be used again.
     public var end: End
     /// The scope that refused, which need not be the only one the request counts against.
@@ -33,8 +35,11 @@ public struct QuotaSignal: Equatable, Sendable {
     }
 
     /// Too many requests for now, such as HTTP 429.
-    public static func rate(_ scope: ScopeId, end: End = .unknown) -> QuotaSignal {
-        QuotaSignal(end: end, scope: scope, window: .rate)
+    ///
+    /// The scope never resumes faster than `allowedRate`, which must be positive. Later successes may raise it.
+    public static func rate(_ scope: ScopeId, end: End = .unknown, allowedRate: Double? = nil) -> QuotaSignal {
+        precondition(allowedRate.map { $0.isFinite && $0 > 0 } ?? true)
+        return QuotaSignal(allowedRate: allowedRate, end: end, scope: scope, window: .rate)
     }
 }
 

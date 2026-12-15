@@ -17,9 +17,9 @@ struct RateRecoveryTests {
         return simulation
     }
 
-    /// An adaptive scope cut to 8/s at t = 1, so its first step tries 10/s.
+    /// An unknown server cut to 8/s, its floor, at t = 1, so its first step tries 10/s.
     private func cutToEight() -> SchedulerCore {
-        var core = SchedulerCore.make(.adaptive(), slots: 100)
+        var core = SchedulerCore.make(.adaptive(floor: 8), slots: 100)
         var last = 0
         (0 ..< 80).forEach { _ in last = core.add(request(), at: .zero) }
         let ids = core.admitted(at: .zero)
@@ -45,17 +45,89 @@ struct RateRecoveryTests {
         #expect(rates == [0.25, 0.125, 0.0625, 0.0625, 0.0625])
     }
 
-    @Test func aCutNeverRaisesAnUnknownRate() throws {
+    // MARK: - Unknown servers
+
+    /// However little or much was sent before, that isn't evidence of what the server can take.
+    @Test(arguments: [1, 80])
+    func anUnknownServerStartsAtOnePerSecond(sent: Int) throws {
+        var core = SchedulerCore.make(.adaptive(), slots: 100)
+        let ids = (0 ..< sent).map { _ in core.add(request(), at: .zero) }
+        #expect(core.admitted(at: .zero) == ids)
+        ids.forEach { core.finish($0, throttled, at: .seconds(1)) }
+        #expect(try #require(core.budget(scope)).rate == 1)
+    }
+
+    @Test func oneRequestGoesOutRightAfterTheCooldown() {
+        var core = SchedulerCore.make(.adaptive(largestCost: 20), slots: 100)
+        core.exchange(.quota(.rate(scope, end: .after(.seconds(90)))), at: .zero)
+        let waiting = (0 ..< 4).map { _ in core.add(request(), at: .zero) }
+
+        #expect(core.admitted(at: .seconds(89.999)).isEmpty)
+        #expect(core.admitted(at: .seconds(90)) == [waiting[0]])
+        #expect(core.admitted(at: .seconds(90.999)).isEmpty)
+        #expect(core.admitted(at: .seconds(91)) == [waiting[1]])
+        #expect(core.admitted(at: .seconds(92)) == [waiting[2]])
+    }
+
+    /// A node that takes batches of 20 doesn't save up 20 single calls.
+    @Test func idleTimeEarnsOneRequest() {
+        var core = SchedulerCore.make(.adaptive(largestCost: 20), slots: 100)
+        core.exchange(throttled, at: .zero)
+        _ = core.admitted(at: .seconds(25))
+        let burst = (0 ..< 5).map { _ in core.add(request(), at: .seconds(25)) }
+        #expect(core.admitted(at: .seconds(25)) == [burst[0]])
+    }
+
+    @Test func aLargeBatchStillGetsItsBudget() {
+        var core = SchedulerCore.make(.adaptive(largestCost: 20), slots: 100)
+        core.exchange(.quota(.rate(scope, end: .after(.zero))), at: .zero)
+        let batch = core.add(request(cost: 20), at: .zero)
+        #expect(core.admitted(at: .zero).isEmpty)
+        #expect(core.nextWake().map { abs($0.inSeconds - 19) < 0.001 } == true)
+        #expect(core.admitted(at: .seconds(18.9)).isEmpty)
+        #expect(core.admitted(at: .seconds(19.001)) == [batch])
+    }
+
+    /// However long after the cooldown, as long as nothing has succeeded in between.
+    @Test(arguments: [0, 20, 600])
+    func everyFurtherRefusalHalvesTheRate(secondsLater: Int) throws {
+        var core = SchedulerCore.make(.adaptive())
+        var rates: [Double] = []
+        var time = Duration.zero
+
+        for _ in 0 ..< 4 {
+            core.exchange(throttled, at: time)
+            let budget = try #require(core.budget(scope))
+            rates.append(try #require(budget.rate))
+            time = budget.pausedUntil + .seconds(secondsLater)
+        }
+
+        #expect(rates == [1, 0.5, 0.25, 0.25])
+    }
+
+    @Test func aRefusalAfterASuccessHalvesTheRateToo() throws {
         var core = SchedulerCore.make(.adaptive())
         core.exchange(throttled, at: .zero)
-
-        // One request in the 5 s window is 0.2/s, below the floor of 0.25/s.
-        #expect(try #require(core.budget(scope)).rate == 0.2)
+        core.exchange(.success, at: .seconds(1))
+        core.exchange(throttled, at: .seconds(2))
+        #expect(try #require(core.budget(scope)).rate == 0.5)
     }
 
-    @Test func anUnknownRateStartsAtHalfTheMeasuredCost() throws {
-        #expect(try #require(cutToEight().budget(scope)).rate == 8)
+    @Test func aLowerLimitStatedByTheProviderWins() throws {
+        for (allowed, expected) in [(0.4, 0.4), (50, 1)] {
+            var core = SchedulerCore.make(.adaptive())
+            core.exchange(.quota(.rate(scope, allowedRate: allowed)), at: .zero)
+            #expect(try #require(core.budget(scope)).rate == expected)
+        }
     }
+
+    @Test func aKnownLowerLimitIsNeverRaisedToOnePerSecond() throws {
+        var core = SchedulerCore.make(.known(perSecond: 0.5, burst: 1))
+        core.exchange(throttled, at: .zero)
+        #expect(try #require(core.budget(scope)).rate == 0.25)
+    }
+
+    // MARK: - Pauses
 
     @Test func the503NeverCutsARate() throws {
         var core = SchedulerCore.make(.known(perSecond: 10, burst: 10))
@@ -330,7 +402,7 @@ struct RateRecoveryTests {
     }
 
     @Test func aSuccessAtTheFloorResetsThePause() throws {
-        var core = SchedulerCore.make(.adaptive())
+        var core = SchedulerCore.make(.adaptive(floor: 1))
         core.exchange(throttled, at: .zero)
         core.exchange(throttled, at: .seconds(10))
         core.exchange(throttled, at: .seconds(50))

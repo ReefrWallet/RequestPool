@@ -108,7 +108,7 @@ public struct RequestEndpoint: Sendable {
                 return .period(period.id, end: refusal.end)
             }
 
-            return .rate(rateScope.id, end: refusal.end)
+            return .rate(rateScope.id, end: refusal.end, allowedRate: refusal.allowedRate)
         }
     }
 }

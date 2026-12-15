@@ -13,7 +13,11 @@ struct HTTPTransport: Sendable {
         }
 
         func urlSession(_: URLSession, task _: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics) {
-            let wasSent = metrics.transactionMetrics.contains { $0.requestStartDate != nil }
+            // A cache lookup has a start date too, but sends nothing.
+            let wasSent = metrics.transactionMetrics.contains {
+                $0.requestStartDate != nil && $0.resourceFetchType != .localCache
+            }
+
             wasSentFlag.withLock { $0 = wasSent }
         }
     }

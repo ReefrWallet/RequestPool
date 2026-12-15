@@ -4,10 +4,12 @@ package struct RateBudget: Sendable {
         static let defaultPause = Duration.seconds(1)
         static let evidenceShare = 0.9
         static let floorPause = Duration.seconds(30)
+        /// Where a server of unknown limit starts after its first refusal. The traffic before it says little
+        /// about what the server can take.
+        static let initialRate = 1.0
         static let initialQuiet = Duration.seconds(30)
         static let maxPause = Duration.seconds(600)
         static let maxQuiet = Duration.seconds(600)
-        static let measureWindow = Duration.seconds(5)
         static let minimumStep = Duration.seconds(15)
         static let minimumSuccesses = 3
         static let slotLimitedSteps = 2
@@ -42,10 +44,16 @@ package struct RateBudget: Sendable {
     /// Cost of an eligible request that has no free slot, if any. Set by the scheduler after each pass.
     var slotBlockedCost: Double?
 
-    private var admissions: [(time: Time, cost: Double)] = []
+    /// Cost of the most expensive request that only waits for budget, if any. Set by the scheduler after each
+    /// pass, so that an unknown server's bucket holds no more than that request needs.
+    var largestWaitingCost: Double?
+
     /// The last cut or step. Replies to earlier requests are late.
     private var changedAt: Time = .zero
     private var floorStrikes = 0
+    /// Whether a request succeeded since the last cut. Until then an unknown server's rate is only a guess:
+    /// it isn't raised, and another refusal halves it.
+    private var isConfirmed = false
     private var nextStepAt: Time = .zero
     private var quiet = Tuning.initialQuiet
     private var slotLimitedSteps = 0
@@ -65,7 +73,7 @@ package struct RateBudget: Sendable {
         }
 
         guard let limit = policy.limit else {
-            return max(policy.largestCost, rate)
+            return max(largestWaitingCost ?? 0, oneRequest, rate)
         }
 
         return max(policy.largestCost, limit.burst * rate / limit.perSecond)
@@ -76,9 +84,13 @@ package struct RateBudget: Sendable {
         rate != policy.limit?.perSecond || step != nil
     }
 
-    /// When the next step up is due, unless one is running or the rate is already normal.
+    private var oneRequest: Double {
+        min(1, policy.largestCost)
+    }
+
+    /// When the next step up is due, unless one is running, the rate is already normal or it is still a guess.
     var stepDue: Time? {
-        isThrottled && step == nil ? max(nextStepAt, pausedUntil) : nil
+        isThrottled && step == nil && (isConfirmed || policy.limit != nil) ? max(nextStepAt, pausedUntil) : nil
     }
 
     func canAfford(_ cost: Double) -> Bool {
@@ -110,14 +122,10 @@ package struct RateBudget: Sendable {
         startStep(at: now)
     }
 
-    mutating func admit(cost: Double, at now: Time) {
-        guard rate == nil else {
+    mutating func admit(cost: Double) {
+        if rate != nil {
             tokens -= cost
-            return
         }
-
-        admissions.append((now, cost))
-        admissions.removeAll { now - $0.time > Tuning.measureWindow }
     }
 
     /// Returns the cost of a request that was admitted but never sent.
@@ -125,7 +133,13 @@ package struct RateBudget: Sendable {
         tokens = min(burst, tokens + cost)
     }
 
-    mutating func recordQuotaError(retryAfter: Duration?, admittedAt: Time, now: Time) {
+    /// - Parameter allowedRate: The rate the provider says it allows, if any. Caps the new rate.
+    mutating func recordQuotaError(
+        retryAfter: Duration?,
+        allowedRate: Double? = nil,
+        admittedAt: Time,
+        now: Time
+    ) {
         refill(to: now)
 
         guard admittedAt >= changedAt else {
@@ -140,19 +154,23 @@ package struct RateBudget: Sendable {
             floorStrikes += 1
         }
 
-        if step == nil {
-            rate = reducedRate(at: now)
-            provenRate = rate ?? provenRate
-        } else {
-            rate = provenRate
+        var newRate = reducedRate
+
+        if step != nil {
+            newRate = provenRate
             quiet = min(quiet * 2, Tuning.maxQuiet)
             step = nil
         }
 
-        admissions = []
+        newRate = min(newRate, allowedRate ?? .infinity)
+        provenRate = newRate
+        rate = newRate
+
         changedAt = now
+        isConfirmed = false
         slotLimitedSteps = 0
-        tokens = 0
+        // An unknown server gets one request right after the pause, to learn whether it is over.
+        tokens = policy.limit == nil ? oneRequest : 0
         self.pause(until: now + (retryAfter ?? pause))
     }
 
@@ -164,6 +182,7 @@ package struct RateBudget: Sendable {
         }
 
         floorStrikes = 0
+        isConfirmed = true
 
         guard let step, admittedAt >= step.start else {
             return
@@ -185,20 +204,13 @@ package struct RateBudget: Sendable {
 
     // MARK: - Private
 
-    /// Half the current rate, or half the measured one if none was set. Never above what just failed.
-    private func reducedRate(at now: Time) -> Double {
-        if let rate {
-            return min(rate, max(policy.floor, rate / 2))
+    /// Half the current rate, or the initial estimate if there was none. Never above what just failed.
+    private var reducedRate: Double {
+        guard let rate else {
+            return max(policy.floor, Tuning.initialRate)
         }
 
-        let recent = admissions.filter { now - $0.time <= Tuning.measureWindow }.reduce(0) { $0 + $1.cost }
-        let measured = recent / Tuning.measureWindow.inSeconds
-
-        guard measured > 0 else {
-            return policy.floor
-        }
-
-        return min(measured, max(policy.floor, measured / 2))
+        return min(rate, max(policy.floor, rate / 2))
     }
 
     private mutating func pause(until time: Time) {

@@ -36,6 +36,7 @@ struct RPCQuota {
         "too many requests"
     ]
 
+    let allowedRate: Double?
     let end: QuotaSignal.End
     let isPeriod: Bool
 
@@ -58,6 +59,8 @@ struct RPCQuota {
             return nil
         }
 
+        let rate = (metadata["allowed_rps"] as? NSNumber)?.doubleValue
+        allowedRate = rate.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
         let seconds = Self.delayKeys.lazy.compactMap { (metadata[$0] as? NSNumber)?.doubleValue }.first
         end = seconds.map { QuotaSignal.End(seconds: $0) } ?? .unknown
     }

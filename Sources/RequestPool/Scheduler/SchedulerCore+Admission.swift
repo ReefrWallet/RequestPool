@@ -76,16 +76,19 @@ extension SchedulerCore {
             }
 
             let reserve = reserve(in: state)
+            var largestWaitingCost: Double?
             var slotBlockedCost: Double?
 
             for waiting in state.waiting where isEligible(waiting) {
                 if !hasSlot(waiting) {
                     slotBlockedCost = min(slotBlockedCost ?? .infinity, waiting.request.cost)
                 } else if !state.budget.canAfford(waiting.request.cost + reserve.cost(ahead: waiting)) {
+                    largestWaitingCost = max(largestWaitingCost ?? 0, waiting.request.cost)
                     scopes[scope]?.budget.noteRateHeld()
                 }
             }
 
+            scopes[scope]?.budget.largestWaitingCost = largestWaitingCost
             scopes[scope]?.budget.slotBlockedCost = slotBlockedCost
         }
     }
@@ -244,7 +247,7 @@ private extension SchedulerCore {
         }
 
         scopes[request.rateScope]?.serve(waiting)
-        scopes[request.rateScope]?.budget.admit(cost: request.cost, at: now)
+        scopes[request.rateScope]?.budget.admit(cost: request.cost)
         endpoints[request.endpoint]?.take(slot)
 
         if request.priority.isCritical {

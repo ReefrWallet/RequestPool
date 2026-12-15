@@ -424,7 +424,12 @@ private extension SchedulerCore {
             case .unknown: nil
             }
 
-            scopes[signal.scope]?.budget.recordQuotaError(retryAfter: delay, admittedAt: admittedAt, now: now)
+            scopes[signal.scope]?.budget.recordQuotaError(
+                retryAfter: delay,
+                allowedRate: signal.allowedRate,
+                admittedAt: admittedAt,
+                now: now
+            )
         }
     }
 }
