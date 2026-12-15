@@ -102,6 +102,22 @@ struct StatusTests {
         }
     }
 
+    @Test func aRequestThatGivesUpIsNoLongerQueued() async throws {
+        try await withServer(handler: { _ in .throttled(retryAfter: 60) }, body: { fixture in
+            _ = try? await fixture.channel.send(fixture.request(method: "POST"), to: fixture.endpoint)
+            let error = await failure {
+                try await fixture.channel.send(fixture.request(), to: fixture.endpoint, waitLimit: .milliseconds(50))
+            }
+
+            guard case .notSent(.paused) = error as? RequestPoolError else {
+                Issue.record("\(String(describing: error))")
+                return
+            }
+
+            #expect(!fixture.channel.status.isActive)
+        })
+    }
+
     @Test func aRemovedChannelIsForgotten() async throws {
         try await withServer(handler: { _ in .ok.delayed(by: .milliseconds(50)) }, body: { fixture in
             let channel = fixture.pool.channel("gone")
@@ -120,7 +136,7 @@ struct StatusTests {
     // MARK: - Limits
 
     /// Nothing is sent after the refusal, so only the scheduler's own timer can report the end of the pause.
-    @Test func pausesAppearAndEndWithoutTraffic() async throws {
+    @Test(.timeLimit(.minutes(1))) func pausesAppearAndEndWithoutTraffic() async throws {
         try await withServer(handler: { _ in .throttled(retryAfter: 1) }, body: { fixture in
             _ = try? await fixture.channel.send(fixture.request(method: "POST"), to: fixture.endpoint)
             let limit = try #require(fixture.channel.status.limits["rate"])
