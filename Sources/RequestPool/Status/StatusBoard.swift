@@ -137,7 +137,12 @@ private extension StatusBoard.State {
     }
 
     func status(_ name: String?) -> RequestStatus {
-        let channels = name.map { [channels[$0]].compactMap(\.self) } ?? Array(channels.values)
+        let channels: [StatusBoard.Channel] = if let name {
+            self.channels[name].map { [$0] } ?? []
+        } else {
+            Array(self.channels.values)
+        }
+
         let endpoints = channels.reduce(into: Set()) { $0.formUnion($1.endpoints) }
         let scopes = channels.reduce(into: Set()) { $0.formUnion($1.scopes) }
 
