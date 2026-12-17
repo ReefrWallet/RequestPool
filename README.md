@@ -66,4 +66,4 @@ make format
 make lint
 ```
 
-The tools are pinned in `mise.toml`.
+The tools are pinned in `mise.toml`. CI runs the tests and both linters on pull requests.
