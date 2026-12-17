@@ -67,3 +67,12 @@ make lint
 ```
 
 The tools are pinned in `mise.toml`. CI runs the tests and both linters on pull requests.
+
+## Release
+
+Run the **Release** workflow on `main` with the new version. It tests, tags and publishes. The same checks locally, without
+publishing:
+
+```bash
+make release VERSION=0.1.0
+```
