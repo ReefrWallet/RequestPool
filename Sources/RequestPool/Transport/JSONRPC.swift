@@ -71,10 +71,10 @@ private struct RPCErrorPayload: Decodable {
 
     init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        error = JSONRPCError(
-            code: try container.decodeIfPresent(Int.self, forKey: .code) ?? 0,
-            message: try container.decodeIfPresent(String.self, forKey: .message) ?? "unknown error",
-            data: try container.decodeIfPresent(JSONValue.self, forKey: .data).map { try JSONEncoder().encode($0) }
+        error = try JSONRPCError(
+            code: container.decodeIfPresent(Int.self, forKey: .code) ?? 0,
+            message: container.decodeIfPresent(String.self, forKey: .message) ?? "unknown error",
+            data: container.decodeIfPresent(JSONValue.self, forKey: .data).map { try JSONEncoder().encode($0) }
         )
     }
 }
@@ -102,7 +102,7 @@ private enum JSONValue: Codable {
         } else if let value = try? container.decode([JSONValue].self) {
             self = .array(value)
         } else {
-            self = .object(try container.decode([String: JSONValue].self))
+            self = try .object(container.decode([String: JSONValue].self))
         }
     }
 
@@ -248,6 +248,10 @@ enum RPCCodec {
 
 private extension Result {
     var rpcQuota: QuotaSignal? {
-        if case let .failure(error as JSONRPCError) = self { error.quota } else { nil }
+        if case let .failure(error as JSONRPCError) = self {
+            error.quota
+        } else {
+            nil
+        }
     }
 }

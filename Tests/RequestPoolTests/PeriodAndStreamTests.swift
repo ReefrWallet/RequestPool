@@ -1,6 +1,6 @@
 import Foundation
-@testable import RequestPool
 import Testing
+@testable import RequestPool
 
 /// 2026-12-15 12:00:00 UTC.
 private let noon = Date(timeIntervalSince1970: 1_797_336_000)
@@ -11,7 +11,7 @@ struct PeriodTests {
     private func monthlyCore(spent: Int = 0, at date: Date = noon) -> SchedulerCore {
         var core = SchedulerCore(epoch: date)
         core.configure(node, EndpointPolicy(slots: 100))
-        core.configure(month, PeriodPolicy(allowance: .init(credits: 10000, per: .month)))
+        core.configure(month, PeriodPolicy(allowance: .init(credits: 10_000, per: .month)))
         core.reconcile(month, spent: spent, at: .zero)
         return core
     }
@@ -22,7 +22,7 @@ struct PeriodTests {
 
     // MARK: - Pause limits
 
-    @Test func aPauseBeyondTheLimitFailsRequestsAtOnce() throws {
+    @Test func aPauseBeyondTheLimitFailsRequestsAtOnce() {
         var core = monthlyCore()
         var patient = call()
         patient.pauseLimit = .seconds(30)
@@ -38,7 +38,7 @@ struct PeriodTests {
         #expect(core.admitted(at: .seconds(10)) == [ids.1])
     }
 
-    @Test func aPauseThatBeginsWhileWaitingAlsoFailsRequests() throws {
+    @Test func aPauseThatBeginsWhileWaitingAlsoFailsRequests() {
         var core = monthlyCore()
         core.configure(scope, .known(perSecond: 0.5, burst: 1))
         let running = core.add(call(), at: .zero)
@@ -57,18 +57,18 @@ struct PeriodTests {
     // MARK: - Credits
 
     @Test func concurrentRequestsNeverOvershootTheAllowance() throws {
-        var core = monthlyCore(spent: 9999)
+        var core = monthlyCore(spent: 9_999)
         let ids = (0 ..< 6).map { _ in core.add(call(), at: .zero) }
         #expect(core.admitted(at: .zero) == [ids[0]])
 
         core.finish(ids[0], .success, at: .seconds(1))
         #expect(core.admitted(at: .seconds(1)).isEmpty)
-        #expect(try #require(core.period(month)?.usage).spent == 10000)
+        #expect(try #require(core.period(month)?.usage).spent == 10_000)
     }
 
-    @Test func aDefiniteFailureReleasesItsCredit() throws {
+    @Test func aDefiniteFailureReleasesItsCredit() {
         for outcome in [AttemptOutcome.failed, .unavailable(retryAfter: nil)] {
-            var core = monthlyCore(spent: 9999)
+            var core = monthlyCore(spent: 9_999)
             let ids = (0 ..< 2).map { _ in core.add(call(), at: .zero) }
             #expect(core.admitted(at: .zero) == [ids[0]])
             core.finish(ids[0], outcome, at: .seconds(1))
@@ -76,14 +76,14 @@ struct PeriodTests {
         }
     }
 
-    @Test func aLostReplyKeepsItsCreditUntilReconciled() throws {
-        var core = monthlyCore(spent: 9999)
+    @Test func aLostReplyKeepsItsCreditUntilReconciled() {
+        var core = monthlyCore(spent: 9_999)
         let ids = (0 ..< 2).map { _ in core.add(call(), at: .zero) }
         #expect(core.admitted(at: .zero) == [ids[0]])
         core.finish(ids[0], .lost, at: .seconds(1))
         #expect(core.admitted(at: .seconds(1)).isEmpty)
 
-        core.reconcile(month, spent: 9999, at: .seconds(2))
+        core.reconcile(month, spent: 9_999, at: .seconds(2))
         #expect(core.admitted(at: .seconds(2)) == [ids[1]])
     }
 
@@ -102,7 +102,7 @@ struct PeriodTests {
 
     @Test func aNewMonthStartsAFreshAllowance() throws {
         // One minute before 2027 starts, UTC.
-        var core = monthlyCore(spent: 9999, at: Date(timeIntervalSince1970: 1_798_761_540))
+        var core = monthlyCore(spent: 9_999, at: Date(timeIntervalSince1970: 1_798_761_540))
         let ids = (0 ..< 3).map { _ in core.add(call(), at: .zero) }
         #expect(core.admitted(at: .zero) == [ids[0]])
         #expect(core.admitted(at: .seconds(59)).isEmpty)
@@ -116,7 +116,7 @@ struct PeriodTests {
     }
 
     @Test func aSpentAllowanceWakesAtTheEndOfTheMonth() throws {
-        var core = monthlyCore(spent: 10000, at: Date(timeIntervalSince1970: 1_798_761_540))
+        var core = monthlyCore(spent: 10_000, at: Date(timeIntervalSince1970: 1_798_761_540))
         let id = core.add(call(), at: .zero)
         #expect(core.admitted(at: .zero).isEmpty)
         let wake = try #require(core.nextWake())
@@ -125,15 +125,15 @@ struct PeriodTests {
     }
 
     @Test func aCallInFlightAtRelaunchCountsAsSpent() throws {
-        var core = monthlyCore(spent: 9998)
+        var core = monthlyCore(spent: 9_998)
         let id = core.add(call(), at: .zero)
         #expect(core.admitted(at: .zero) == [id])
         let data = try JSONEncoder().encode(core.snapshot)
 
         var relaunched = SchedulerCore(epoch: noon.addingTimeInterval(60))
-        relaunched.restore(try JSONDecoder().decode(SchedulerSnapshot.self, from: data))
-        relaunched.configure(month, PeriodPolicy(allowance: .init(credits: 10000, per: .month)))
-        #expect(try #require(relaunched.period(month)?.usage).spent == 9999)
+        try relaunched.restore(JSONDecoder().decode(SchedulerSnapshot.self, from: data))
+        relaunched.configure(month, PeriodPolicy(allowance: .init(credits: 10_000, per: .month)))
+        #expect(try #require(relaunched.period(month)?.usage).spent == 9_999)
 
         let ids = (0 ..< 2).map { _ in relaunched.add(call(), at: .zero) }
         #expect(relaunched.admitted(at: .zero) == [ids[0]])
@@ -146,7 +146,7 @@ struct PeriodTests {
         core.configure("ip", .known(perSecond: 8, burst: 100))
         let first = core.add(request(scope: "ip", periods: ["project-a"]), at: .zero)
         #expect(core.admitted(at: .zero) == [first])
-        let midnight = noon.addingTimeInterval(12 * 3600)
+        let midnight = noon.addingTimeInterval(12 * 3_600)
         core.finish(first, .quota(.period("project-a", end: .at(midnight))), at: .zero)
 
         let blocked = core.add(request(scope: "ip", periods: ["project-a"]), at: .seconds(1))
@@ -173,7 +173,7 @@ struct PeriodTests {
         for _ in 0 ..< 7 {
             _ = core.advance(to: max(time, .seconds(3)))
             let wake = try #require(core.nextWake())
-            gaps.append(((wake - time).inSeconds / 3600).rounded())
+            gaps.append(((wake - time).inSeconds / 3_600).rounded())
             let trial = core.admitted(at: wake)
             #expect(trial.count == 1)
             core.finish(trial[0], .quota(.period("ban")), at: wake)
@@ -188,7 +188,7 @@ struct PeriodTests {
         let trial = core.admitted(at: wake)
         (0 ..< 2).forEach { _ in _ = core.add(request(periods: ["ban"]), at: wake) }
         #expect(core.admitted(at: wake).isEmpty)
-        core.finish(try #require(trial.first), .success, at: wake)
+        try core.finish(#require(trial.first), .success, at: wake)
         #expect(core.admitted(at: wake).count == 2)
     }
 
@@ -203,7 +203,7 @@ struct PeriodTests {
         #expect(core.nextWake() == .seconds(60))
 
         let failure = try #require(core.advance(to: .seconds(60)).failed.first)
-        #expect(failure == .init(id: id, reason: .paused(scope, resumesAt: noon.addingTimeInterval(7200))))
+        #expect(failure == .init(id: id, reason: .paused(scope, resumesAt: noon.addingTimeInterval(7_200))))
 
         let next = core.add(request(), at: .seconds(61))
         #expect(core.admitted(at: .hours(1.99)).isEmpty)
@@ -222,7 +222,7 @@ struct PeriodTests {
         #expect(failure.reason == .paused(scope, resumesAt: noon.addingTimeInterval(30)))
     }
 
-    @Test func longPausesSurviveARelaunch() throws {
+    @Test func longPausesSurviveARelaunch() {
         var core = SchedulerCore(epoch: noon)
         core.configure("long", .known(perSecond: 10, burst: 10))
         core.configure("short", .known(perSecond: 10, burst: 10))
@@ -233,7 +233,7 @@ struct PeriodTests {
             core.finish(id, .quota(.rate(ScopeId(name), end: .after(pause))), at: .zero)
         }
 
-        var relaunched = SchedulerCore(epoch: noon.addingTimeInterval(3600))
+        var relaunched = SchedulerCore(epoch: noon.addingTimeInterval(3_600))
         relaunched.restore(core.snapshot)
         let long = relaunched.add(request(scope: "long"), at: .zero)
         let short = relaunched.add(request(scope: "short"), at: .zero)

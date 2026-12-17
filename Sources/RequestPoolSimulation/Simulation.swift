@@ -1,8 +1,8 @@
 import RequestPool
 
 /// A stream of similar requests.
-package struct Source: Sendable {
-    package enum Arrival: Sendable {
+package struct Source {
+    package enum Arrival {
         /// Keeps this many requests waiting at all times.
         case backlog(Int)
         /// Runs of requests starting at the given times; each request waits for the previous reply.
@@ -34,7 +34,7 @@ package struct Source: Sendable {
 }
 
 /// One admitted request.
-package struct RequestLog: Sendable {
+package struct RequestLog {
     package let admission: SchedulerCore.Admission
     package let finishedAt: Duration
     package let sourceIndex: Int
@@ -84,7 +84,7 @@ package struct Simulation<Scheduler: SimulatedScheduler> {
         self.reply = reply
         self.scheduler = scheduler
         self.sources = sources
-        generators = sources.indices.map { SeededGenerator(seed: seed &* 1000 &+ UInt64($0)) }
+        generators = sources.indices.map { SeededGenerator(seed: seed &* 1_000 &+ UInt64($0)) }
     }
 
     /// Starts the sources and runs until `end`.
@@ -109,7 +109,7 @@ package struct Simulation<Scheduler: SimulatedScheduler> {
             let next = entries.first?.time
             let wake = scheduler.nextWake()
 
-            guard let now = [next, wake].compactMap({ $0 }).min(), now <= end else {
+            guard let now = [next, wake].compactMap(\.self).min(), now <= end else {
                 return
             }
 

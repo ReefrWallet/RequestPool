@@ -1,7 +1,7 @@
 import Foundation
-@testable import RequestPool
 import RequestPoolTestServer
 import Testing
+@testable import RequestPool
 
 struct HTTPTransportTests {
     private static let credits = PeriodPolicy(allowance: .init(credits: 10, per: .month))
@@ -9,7 +9,7 @@ struct HTTPTransportTests {
     private func reply(_ headers: [String: String], status: Int = 429) throws -> HTTPReply {
         let url = try #require(URL(string: "http://localhost"))
         let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: headers)
-        return HTTPReply(data: Data(), response: try #require(response))
+        return try HTTPReply(data: Data(), response: #require(response))
     }
 
     // MARK: - Retry-After
@@ -17,7 +17,7 @@ struct HTTPTransportTests {
     @Test(arguments: [
         ("5", QuotaSignal.End.after(.seconds(5))),
         ("0", .after(.zero)),
-        ("7200", .after(.seconds(7200))),
+        ("7200", .after(.seconds(7_200))),
         ("Tue, 15 Dec 2026 12:01:30 GMT", .after(.seconds(90))),
         // Already over by the server's clock.
         ("Tue, 15 Dec 2026 11:00:00 GMT", .after(.zero)),
@@ -116,8 +116,8 @@ struct HTTPTransportTests {
     // MARK: - Endpoints
 
     @Test func endpointsOfAURLShareAnOriginButNotAKey() throws {
-        let first = RequestEndpoint(url: try #require(URL(string: "https://Node.example:8443/v3/key-one")))
-        let second = RequestEndpoint(url: try #require(URL(string: "https://node.example:8443/v3/key-two")))
+        let first = try RequestEndpoint(url: #require(URL(string: "https://Node.example:8443/v3/key-one")))
+        let second = try RequestEndpoint(url: #require(URL(string: "https://node.example:8443/v3/key-two")))
 
         #expect(first.id == "https://node.example:8443")
         #expect(first.id == second.id)

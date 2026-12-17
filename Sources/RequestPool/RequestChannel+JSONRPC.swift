@@ -37,7 +37,7 @@ public extension RequestChannel {
         log: AttemptLog? = nil
     ) async throws -> Data {
         var body = Data(#"{"jsonrpc":"2.0","id":1,"method":"#.utf8)
-        body.append(try JSONEncoder().encode(method))
+        try body.append(JSONEncoder().encode(method))
         body.append(Data(#","params":"#.utf8))
         body.append(params)
         body.append(Data("}".utf8))
@@ -78,7 +78,7 @@ public extension RequestChannel {
         let bodies = try sizes.map { size in
             let batch = calls[start ..< start + size]
             start += size
-            return (ids: batch.map(\.id), data: try JSONEncoder().encode(Array(batch)))
+            return try (ids: batch.map(\.id), data: JSONEncoder().encode(Array(batch)))
         }
 
         let replies = await withTaskGroup(of: (Int, BatchReply<Value>).self) { group in

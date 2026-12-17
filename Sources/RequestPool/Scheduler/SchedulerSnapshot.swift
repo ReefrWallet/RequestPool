@@ -1,8 +1,8 @@
 import Foundation
 
 /// What must survive a relaunch: long pauses and allowance counts.
-package struct SchedulerSnapshot: Codable, Equatable, Sendable {
-    struct Period: Codable, Equatable, Sendable {
+package struct SchedulerSnapshot: Codable, Equatable {
+    struct Period: Codable, Equatable {
         var pausedUntil: Date?
         var trialDelay: TimeInterval?
         var usage: PeriodBudget.Usage?

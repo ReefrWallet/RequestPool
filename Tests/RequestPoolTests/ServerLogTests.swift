@@ -1,8 +1,8 @@
 import Foundation
-@testable import RequestPool
 import RequestPoolTestServer
 import Synchronization
 import Testing
+@testable import RequestPool
 
 /// Real requests against a server that enforces limits. Checks order, shares and pauses in its log.
 @Suite(.serialized)
@@ -184,7 +184,7 @@ struct ServerLogTests {
         let credits = PeriodPolicy(allowance: .init(credits: 10_000, per: .month))
 
         try await withServer(period: credits, storage: .file(file), body: { fixture in
-            #expect(await fixture.pool.reconcile(fixture.period, used: 9999))
+            #expect(await fixture.pool.reconcile(fixture.period, used: 9_999))
 
             let sent = await withTaskGroup(of: Bool.self) { group in
                 for _ in 0 ..< 6 {
@@ -217,7 +217,7 @@ struct ServerLogTests {
         let file = temporaryFile()
         defer { try? FileManager.default.removeItem(at: file) }
 
-        try await withServer(storage: .file(file), handler: { _ in .throttled(retryAfter: 7200) }, body: { fixture in
+        try await withServer(storage: .file(file), handler: { _ in .throttled(retryAfter: 7_200) }, body: { fixture in
             _ = try? await fixture.channel.send(fixture.request(method: "POST"), to: fixture.endpoint)
 
             // The second launch saves something else.

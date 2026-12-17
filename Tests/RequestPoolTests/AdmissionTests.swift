@@ -1,7 +1,7 @@
 import Foundation
-@testable import RequestPool
 import RequestPoolSimulation
 import Testing
+@testable import RequestPool
 
 struct AdmissionTests {
     // MARK: - Cost
@@ -9,7 +9,7 @@ struct AdmissionTests {
     @Test func admittedCostStaysWithinBurstPlusRate() {
         let policy = RatePolicy.known(perSecond: 1.5, burst: 10, largestCost: 10, oversize: .split)
         var core = SchedulerCore()
-        core.configure(node, EndpointPolicy(slots: 1000, criticalSlots: 1000))
+        core.configure(node, EndpointPolicy(slots: 1_000, criticalSlots: 1_000))
         core.configure(scope, policy)
         var simulation = Simulation(
             scheduler: core,
@@ -98,8 +98,8 @@ struct AdmissionTests {
             sources: workload
         )
 
-        simulation.run(until: .seconds(2500))
-        let report = Report(simulation, to: .seconds(2500))
+        simulation.run(until: .seconds(2_500))
+        let report = Report(simulation, to: .seconds(2_500))
 
         #expect(abs(report.share("interactive") - 16.0 / 25) < 0.001)
         #expect(abs(report.share("balances") - 8.0 / 25) < 0.001)

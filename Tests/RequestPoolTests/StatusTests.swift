@@ -1,7 +1,7 @@
 import Foundation
-@testable import RequestPool
 import RequestPoolTestServer
 import Testing
+@testable import RequestPool
 
 struct StatusTests {
     private struct Oops: LocalizedError {
@@ -196,7 +196,7 @@ struct StatusTests {
     }
 
     @MainActor
-    @Test func theModelFollowsItsChannel() async throws {
+    @Test func theModelFollowsItsChannel() async {
         let pool = RequestPool()
         let channel = pool.channel("test")
         let model = StatusModel(channel)

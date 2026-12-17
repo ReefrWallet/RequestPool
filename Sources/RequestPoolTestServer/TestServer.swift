@@ -168,7 +168,11 @@ public actor TestServer {
             refusal = buckets[index].check(request, at: arrival)
         }
 
-        let reply: TestReply = if let refusal { refusal } else { await handler(request) }
+        let reply: TestReply = if let refusal {
+            refusal
+        } else {
+            await handler(request)
+        }
 
         if reply.delay > .zero {
             try? await Task.sleep(for: reply.delay)

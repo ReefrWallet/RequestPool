@@ -1,8 +1,8 @@
 import Foundation
 
 /// The scheduling rules, as a value driven by explicit times. No tasks, clocks or I/O, so every run repeats.
-package struct SchedulerCore: Sendable {
-    package struct Admission: Equatable, Sendable {
+package struct SchedulerCore {
+    package struct Admission: Equatable {
         package let cost: Double
         package let id: RequestId
         package let isExtraSlot: Bool
@@ -31,17 +31,17 @@ package struct SchedulerCore: Sendable {
         }
     }
 
-    package struct Failure: Equatable, Sendable {
+    package struct Failure: Equatable {
         package let id: RequestId
         package let reason: WaitFailure
     }
 
-    package struct Decisions: Equatable, Sendable {
+    package struct Decisions: Equatable {
         package var admitted: [Admission] = []
         package var failed: [Failure] = []
     }
 
-    struct Active: Sendable {
+    struct Active {
         let admittedAt: Time
         /// Period each reserved credit belongs to.
         let periods: [ScopeId: Date]

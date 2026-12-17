@@ -1,6 +1,6 @@
 import Foundation
-@testable import RequestPool
 import RequestPoolSimulation
+@testable import RequestPool
 
 let node: EndpointId = "node"
 let scope: ScopeId = "scope"
@@ -60,7 +60,7 @@ extension SchedulerCore {
 
 extension Duration {
     static func hours(_ hours: Double) -> Duration {
-        .seconds(hours * 3600)
+        .seconds(hours * 3_600)
     }
 }
 

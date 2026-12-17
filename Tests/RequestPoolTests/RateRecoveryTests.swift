@@ -1,7 +1,7 @@
 import Foundation
-@testable import RequestPool
 import RequestPoolSimulation
 import Testing
+@testable import RequestPool
 
 struct RateRecoveryTests {
     private let throttled = AttemptOutcome.quota(.rate(scope))
@@ -38,7 +38,7 @@ struct RateRecoveryTests {
         for _ in 0 ..< 5 {
             core.exchange(throttled, at: time)
             let budget = try #require(core.budget(scope))
-            rates.append(try #require(budget.rate))
+            try rates.append(#require(budget.rate))
             time = budget.pausedUntil + .seconds(20)
         }
 
@@ -98,7 +98,7 @@ struct RateRecoveryTests {
         for _ in 0 ..< 4 {
             core.exchange(throttled, at: time)
             let budget = try #require(core.budget(scope))
-            rates.append(try #require(budget.rate))
+            try rates.append(#require(budget.rate))
             time = budget.pausedUntil + .seconds(secondsLater)
         }
 
@@ -138,7 +138,7 @@ struct RateRecoveryTests {
         #expect(!budget.isPaused(at: .zero))
     }
 
-    @Test func retryAfterIsNeverShortened() throws {
+    @Test func retryAfterIsNeverShortened() {
         var core = SchedulerCore.make(.known(perSecond: 10, burst: 10))
         core.exchange(.quota(.rate(scope, end: .after(.hours(2)))), at: .zero)
         let id = core.add(request(), at: .seconds(1))
@@ -244,7 +244,7 @@ struct RateRecoveryTests {
             let simulation = simulate(
                 .known(perSecond: 10, burst: 100, largestCost: 60),
                 [Source(request(), .backlog(40), costs: costs, latency: 0.1 ... 0.2)],
-                for: .seconds(1200)
+                for: .seconds(1_200)
             ) { _, _ in
                 defer { isFirst = false }
                 return isFirst ? .quota(.rate(scope)) : .success
@@ -255,11 +255,11 @@ struct RateRecoveryTests {
 
         // Many cheap replies that use a fraction of the budget prove nothing.
         var isFirst = true
-        let starts = (0 ..< 1000).map { Duration.seconds($0) }
+        let starts = (0 ..< 1_000).map { Duration.seconds($0) }
         let simulation = simulate(
             .known(perSecond: 10, burst: 100, largestCost: 60),
             [Source(request(), .times(starts), costs: [2], latency: 0.1 ... 0.2)],
-            for: .seconds(1000)
+            for: .seconds(1_000)
         ) { _, _ in
             defer { isFirst = false }
             return isFirst ? .quota(.rate(scope)) : .success
@@ -301,7 +301,7 @@ struct RateRecoveryTests {
         #expect(try #require(simulation.scheduler.budget(scope)).rate == nil)
     }
 
-    @Test func aStepLimitedBySlotsAndRateStillPasses() throws {
+    @Test func aStepLimitedBySlotsAndRateStillPasses() {
         // Replies alternate between phases that fill the slots and phases that don't.
         let phase: (Duration) -> Bool = { Int($0 / .seconds(5)) % 2 == 0 }
         var core = cutToEight()
@@ -311,7 +311,7 @@ struct RateRecoveryTests {
         var highest = 0.0
         var time = Duration.seconds(2)
 
-        for _ in 0 ..< 12000 {
+        for _ in 0 ..< 12_000 {
             time += .milliseconds(10)
             pending.filter { $0.end <= time }.forEach { core.finish($0.id, .success, at: time) }
             pending.removeAll { $0.end <= time }
@@ -344,11 +344,11 @@ struct RateRecoveryTests {
     @Test func demandAfterAQuietSpellStillPassesAStep() throws {
         var isFirst = true
         let trickle = (0 ..< 900).map { Duration.seconds($0) }
-        let rush = (0 ..< 3000).map { Duration.seconds(900 + Double($0) * 0.02) }
+        let rush = (0 ..< 3_000).map { Duration.seconds(900 + Double($0) * 0.02) }
         let simulation = simulate(
             .known(perSecond: 10, burst: 1),
             [Source(request(), .times(trickle + rush), latency: 0.1 ... 0.2)],
-            for: .seconds(1150)
+            for: .seconds(1_150)
         ) { _, _ in
             defer { isFirst = false }
             return isFirst ? .quota(.rate(scope)) : .success

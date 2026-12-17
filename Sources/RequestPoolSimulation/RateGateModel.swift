@@ -5,7 +5,7 @@ import RequestPool
 /// It has no critical priority (submissions share the interactive lane), counts calls rather than cost, and
 /// limits no concurrency.
 package struct RateGateModel: SimulatedScheduler {
-    package enum Lane: CaseIterable, Comparable, Sendable {
+    package enum Lane: CaseIterable, Comparable {
         case approvals
         case backfill
         case balances

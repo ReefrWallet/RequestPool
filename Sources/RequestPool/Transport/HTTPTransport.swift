@@ -2,7 +2,7 @@ import Foundation
 import Synchronization
 
 /// Makes one HTTP attempt and says what it means for scheduling.
-struct HTTPTransport: Sendable {
+struct HTTPTransport {
     /// Learns whether any part of a request left the device.
     private final class SendMonitor: NSObject, URLSessionTaskDelegate {
         private let wasSentFlag = Mutex(true)
@@ -62,7 +62,12 @@ struct HTTPTransport: Sendable {
             return Attempt(.failed, .failure(TransportError.status(reply)))
         }
 
-        let delay: Duration? = if case let .after(delay) = reply.retryAfter { delay } else { nil }
+        let delay: Duration? = if case let .after(delay) = reply.retryAfter {
+            delay
+        } else {
+            nil
+        }
+
         return Attempt(.unavailable(retryAfter: delay), .failure(TransportError.status(reply)))
     }
 }

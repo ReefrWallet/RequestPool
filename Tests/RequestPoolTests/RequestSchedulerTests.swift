@@ -1,7 +1,7 @@
 import Foundation
-@testable import RequestPool
 import Synchronization
 import Testing
+@testable import RequestPool
 
 private struct ServerError: Error, Equatable {}
 
@@ -124,7 +124,7 @@ struct RequestSchedulerTests {
         #expect(try await task.value == 1)
     }
 
-    @Test func nothingIsReplayedByDefault() async throws {
+    @Test func nothingIsReplayedByDefault() async {
         let scheduler = await scheduler()
         let server = FakeServer([throttled])
         await #expect(throws: ServerError.self) {
@@ -133,7 +133,7 @@ struct RequestSchedulerTests {
         #expect(server.callCount == 1)
     }
 
-    @Test func exhaustionAndLostRepliesAreNeverReplayed() async throws {
+    @Test func exhaustionAndLostRepliesAreNeverReplayed() async {
         for outcome in [AttemptOutcome.lost, .failed, .quota(.period("day", end: .after(.seconds(1))))] {
             let scheduler = await scheduler()
             let server = FakeServer([outcome])
@@ -144,7 +144,7 @@ struct RequestSchedulerTests {
         }
     }
 
-    @Test func replaysStopAtTheLimit() async throws {
+    @Test func replaysStopAtTheLimit() async {
         let scheduler = await scheduler(.known(perSecond: 10, burst: 10))
         let server = FakeServer(Array(repeating: .unavailable(retryAfter: .zero), count: 10))
         await #expect(throws: ServerError.self) {
@@ -166,7 +166,7 @@ struct RequestSchedulerTests {
         #expect(await isWaiting(scheduler))
         clock.advance(by: .seconds(61))
 
-        let resumesAt = Date(timeIntervalSince1970: 1_797_336_000 + 7200)
+        let resumesAt = Date(timeIntervalSince1970: 1_797_336_000 + 7_200)
         await #expect(throws: RequestPoolError.notSent(.paused(scope, resumesAt: resumesAt))) {
             _ = try await task.value
         }
@@ -174,14 +174,14 @@ struct RequestSchedulerTests {
         #expect(try #require(await scheduler.state.budget(scope)).pausedUntil == .hours(2))
     }
 
-    @Test func aTimeoutBetweenAttemptsIsInterrupted() async throws {
+    @Test func aTimeoutBetweenAttemptsIsInterrupted() async {
         let scheduler = await scheduler()
         let server = FakeServer([.quota(.rate(scope, end: .after(.hours(2))))])
         let task = Task { try await scheduler.perform(request(), replay: .reads) { server.answer() } }
         #expect(await isWaiting(scheduler))
         clock.advance(by: .seconds(61))
 
-        let resumesAt = Date(timeIntervalSince1970: 1_797_336_000 + 7200)
+        let resumesAt = Date(timeIntervalSince1970: 1_797_336_000 + 7_200)
         await #expect(throws: RequestPoolError.interrupted(.paused(scope, resumesAt: resumesAt))) {
             _ = try await task.value
         }
@@ -205,7 +205,7 @@ struct RequestSchedulerTests {
         #expect(await scheduler.state.waitingCount == 0)
     }
 
-    @Test func aTaskCancelledBeforehandSendsNothing() async throws {
+    @Test func aTaskCancelledBeforehandSendsNothing() async {
         let scheduler = await scheduler()
         let server = FakeServer()
         let task = Task {
@@ -220,7 +220,7 @@ struct RequestSchedulerTests {
         #expect(await scheduler.state.slotsInUse(node).ordinary == 0)
     }
 
-    @Test func cancellationThatBeatsDispatchSendsNothing() async throws {
+    @Test func cancellationThatBeatsDispatchSendsNothing() async {
         let store = MemoryStore()
         let scheduler = await scheduler(store: store) {
             // Admitted, but not yet handed to the transport.
@@ -246,7 +246,7 @@ struct RequestSchedulerTests {
         #expect(state.period("month")?.usage?.spent == 0)
     }
 
-    @Test func dispatchThatBeatsCancellationIsNeverReportedAsNotSent() async throws {
+    @Test func dispatchThatBeatsCancellationIsNeverReportedAsNotSent() async {
         let scheduler = await scheduler()
         let server = FakeServer([.lost])
         let task = Task {
@@ -263,7 +263,7 @@ struct RequestSchedulerTests {
         #expect(server.callCount == 1)
     }
 
-    @Test func cancellingBetweenAttemptsIsInterrupted() async throws {
+    @Test func cancellingBetweenAttemptsIsInterrupted() async {
         let scheduler = await scheduler()
         let server = FakeServer([throttled])
         let task = Task { try await scheduler.perform(request(.critical), replay: .reads) { server.answer() } }

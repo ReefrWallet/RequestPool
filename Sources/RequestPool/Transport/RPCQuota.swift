@@ -5,7 +5,7 @@ import Foundation
 /// A code alone is never enough: Infura uses `-32005` for `eth_getLogs` result caps and query timeouts too.
 struct RPCQuota {
     /// Codes that mean quota only together with quota metadata.
-    private static let codes: Set<Int> = [-32005, -32007, -32008, -32011]
+    private static let codes: Set<Int> = [-32_005, -32_007, -32_008, -32_011]
 
     private static let delayKeys = ["backoff_seconds", "retry_after"]
     private static let metadataKeys: Set<String> = ["allowed_rps", "backoff_seconds", "current_rps", "retry_after"]
@@ -77,7 +77,7 @@ struct RPCQuota {
 
 extension QuotaSignal.End {
     /// Longer delays are taken for garbage rather than honored.
-    private static let longest = 366.0 * 24 * 3600
+    private static let longest = 366.0 * 24 * 3_600
 
     /// A delay a server asked for, or ``unknown`` if it makes no sense.
     init(seconds: Double) {

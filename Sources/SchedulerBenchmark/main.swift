@@ -48,9 +48,19 @@ struct Row {
 }
 
 let header = [
-    "Scheduler", "Submission p95", "Submission max", "Balance p95", "Weighted share", "Backfill share", "Rate used",
-    "Ordinary slots used", "Extra slots used", "Weighted shortfall", "Backfill shortfall",
-    "Weighted cost ahead of a submission", "Credit lost"
+    "Scheduler",
+    "Submission p95",
+    "Submission max",
+    "Balance p95",
+    "Weighted share",
+    "Backfill share",
+    "Rate used",
+    "Ordinary slots used",
+    "Extra slots used",
+    "Weighted shortfall",
+    "Backfill shortfall",
+    "Weighted cost ahead of a submission",
+    "Credit lost"
 ]
 let seeds: [UInt64] = [1, 2, 3]
 let workloads: [(make: (UInt64) -> Workload, submissions: Int?)] = [

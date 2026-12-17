@@ -1,13 +1,13 @@
 import Foundation
 
 /// A daily or monthly allowance, or a ban. Works in dates, since resets do.
-package struct PeriodBudget: Sendable {
+package struct PeriodBudget {
     private enum Tuning {
-        static let firstTrial: TimeInterval = 3600
-        static let lastTrial: TimeInterval = 24 * 3600
+        static let firstTrial: TimeInterval = 3_600
+        static let lastTrial: TimeInterval = 24 * 3_600
     }
 
-    package struct Usage: Codable, Equatable, Sendable {
+    package struct Usage: Codable, Equatable {
         var periodStart: Date
         package fileprivate(set) var reserved = 0
         package fileprivate(set) var spent = 0

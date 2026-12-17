@@ -1,12 +1,12 @@
 import Foundation
-@testable import RequestPool
 import RequestPoolSimulation
 import Testing
+@testable import RequestPool
 
 struct MinimumShareTests {
     /// A scope where every ordinary slot runs a slow backfill request.
     private func fullSlots() -> (core: SchedulerCore, running: [RequestId]) {
-        var core = SchedulerCore.make(.known(perSecond: 1000, burst: 100))
+        var core = SchedulerCore.make(.known(perSecond: 1_000, burst: 100))
         let running = (0 ..< 6).map { _ in core.add(request(), at: .zero) }
         precondition(core.admitted(at: .zero) == running)
         return (core, running)
@@ -93,7 +93,7 @@ struct MinimumShareTests {
     }
 
     @Test func aCriticalOnlyRunEarnsNoCredit() {
-        var core = SchedulerCore.make(.known(perSecond: 1, burst: 1), slots: 1000)
+        var core = SchedulerCore.make(.known(perSecond: 1, burst: 1), slots: 1_000)
         var time = Duration.zero
 
         for _ in 0 ..< 500 {

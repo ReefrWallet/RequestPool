@@ -21,8 +21,8 @@ struct ReplayTests {
             case .dropped: .dropped
             case .etherscan: .etherscanRefusal()
             case .inBandQuota:
-                .rpcError(code: -32005, message: "rate limited", data: #"{"backoff_seconds":0}"#, to: request)
-            case .nodeError: .rpcError(code: -32000, message: "nonce too low", to: request)
+                .rpcError(code: -32_005, message: "rate limited", data: #"{"backoff_seconds":0}"#, to: request)
+            case .nodeError: .rpcError(code: -32_000, message: "nonce too low", to: request)
             case .serverError: TestReply(status: 500)
             case .throttled: .throttled(retryAfter: 0)
             case .unavailable: .unavailable(retryAfter: 0)
@@ -89,7 +89,7 @@ struct ReplayTests {
     @Test func theLogShowsAnEarlierAmbiguousAttempt() async throws {
         let script = Script([
             { _ in .unavailable(retryAfter: 0) },
-            { .rpcError(code: -32000, message: "nonce too low", to: $0) }
+            { .rpcError(code: -32_000, message: "nonce too low", to: $0) }
         ])
 
         try await withServer(handler: { script.next($0) }, body: { fixture in

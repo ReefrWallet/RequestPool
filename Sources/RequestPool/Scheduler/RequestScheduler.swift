@@ -1,7 +1,7 @@
 import Foundation
 
 /// What one attempt produced.
-package struct Attempt<Value: Sendable>: Sendable {
+package struct Attempt<Value: Sendable> {
     /// Whether it must not be sent again, whatever the replay policy says.
     package var isFinal = false
     /// Whether a quota refusal came inside a reply rather than as HTTP 429.
@@ -23,7 +23,7 @@ package struct Attempt<Value: Sendable>: Sendable {
 }
 
 /// Where a request is, for status reporting.
-package enum RequestPhase: Equatable, Sendable {
+package enum RequestPhase: Equatable {
     case queued
     case running
     /// One attempt ended. Another ``queued`` may follow.

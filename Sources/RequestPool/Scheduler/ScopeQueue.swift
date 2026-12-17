@@ -1,6 +1,6 @@
 /// A request as the scheduler sees it.
-package struct ScheduledRequest: Equatable, Sendable {
-    package enum Kind: Equatable, Sendable {
+package struct ScheduledRequest: Equatable {
+    package enum Kind: Equatable {
         /// Holds one of the endpoint's stream places instead of a request slot.
         case stream
         case unary
@@ -38,7 +38,7 @@ package struct ScheduledRequest: Equatable, Sendable {
     }
 }
 
-package struct WaitingRequest: Sendable {
+package struct WaitingRequest {
     package let deadline: Time?
     package let id: RequestId
     package let notBefore: Time

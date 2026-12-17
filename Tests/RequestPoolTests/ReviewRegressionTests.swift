@@ -1,7 +1,7 @@
 import Foundation
-@testable import RequestPool
 import RequestPoolSimulation
 import Testing
+@testable import RequestPool
 
 /// Cases found in review of the prototype.
 struct ReviewRegressionTests {
@@ -44,7 +44,7 @@ struct ReviewRegressionTests {
 
     // MARK: - Saved state
 
-    @Test func savingKeepsPausesOfProvidersNotUsedYet() throws {
+    @Test func savingKeepsPausesOfProvidersNotUsedYet() {
         var first = SchedulerCore(epoch: start)
         first.configure("a", .known(perSecond: 10, burst: 10))
         let id = first.add(request(scope: "a", periods: ["ban"]), at: .zero)
@@ -55,11 +55,11 @@ struct ReviewRegressionTests {
         first.finish(banned, .quota(.period("ban", end: .after(.hours(3)))), at: .zero)
 
         // The second launch uses another provider only, and saves.
-        var second = SchedulerCore(epoch: start.addingTimeInterval(3600))
+        var second = SchedulerCore(epoch: start.addingTimeInterval(3_600))
         second.restore(first.snapshot)
         second.configure("other", PeriodPolicy(allowance: .init(credits: 10, per: .month)))
 
-        var third = SchedulerCore(epoch: start.addingTimeInterval(7200))
+        var third = SchedulerCore(epoch: start.addingTimeInterval(7_200))
         third.restore(second.snapshot)
         let paused = third.add(request(scope: "a"), at: .zero)
         let stillBanned = third.add(request(scope: "c", periods: ["ban"]), at: .zero)
@@ -74,7 +74,7 @@ struct ReviewRegressionTests {
         _ = first.advance(to: .zero)
         first.finish(id, .quota(.rate("a", end: .after(.hours(1)))), at: .zero)
 
-        var second = SchedulerCore(epoch: start.addingTimeInterval(7200))
+        var second = SchedulerCore(epoch: start.addingTimeInterval(7_200))
         second.restore(first.snapshot)
         #expect(second.snapshot == SchedulerSnapshot())
     }
@@ -95,7 +95,10 @@ struct ReviewRegressionTests {
     }
 
     @Test(arguments: [
-        AttemptOutcome.lost, .failed, .unavailable(retryAfter: nil), .quota(.rate(scope, end: .after(.seconds(1))))
+        AttemptOutcome.lost,
+        .failed,
+        .unavailable(retryAfter: nil),
+        .quota(.rate(scope, end: .after(.seconds(1))))
     ])
     func anInconclusiveProbeStartsAnotherCooldown(outcome: AttemptOutcome) {
         var (core, probe) = probing()

@@ -1,6 +1,6 @@
 import Foundation
-@testable import RequestPool
 import Testing
+@testable import RequestPool
 
 /// Streams, run by operations of the test's own since the server has none.
 struct ChannelStreamTests {
@@ -83,7 +83,7 @@ struct ChannelStreamTests {
         try await channel.openStream(on: endpoint, classify: Self.classify) { _ in }
     }
 
-    @Test func otherTransportsReplayInBandRefusals() async throws {
+    @Test func otherTransportsReplayInBandRefusals() async {
         for (replay, expected) in [(ReplayPolicy.reads, 2), (.submission, 1), (.never, 1)] {
             let calls = Counter()
             let log = AttemptLog()

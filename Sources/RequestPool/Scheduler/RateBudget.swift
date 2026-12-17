@@ -1,5 +1,5 @@
 /// One rate scope's token bucket and its recovery after throttling.
-package struct RateBudget: Sendable {
+package struct RateBudget {
     enum Tuning {
         static let defaultPause = Duration.seconds(1)
         static let evidenceShare = 0.9
@@ -19,7 +19,7 @@ package struct RateBudget: Sendable {
     }
 
     /// A trial of a higher rate. Covers only requests admitted since `start`.
-    package struct Step: Equatable, Sendable {
+    package struct Step: Equatable {
         package fileprivate(set) var start: Time
         fileprivate var startTokens: Double
         fileprivate var successCost = 0.0

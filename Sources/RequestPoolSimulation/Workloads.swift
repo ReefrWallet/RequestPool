@@ -12,12 +12,19 @@ package extension Priority {
 
     /// The app's weighted priorities. Their weights add up to 54.
     static let allWeighted: [Priority] = [
-        approvals, backfill, balances, confirmation, interactive, nfts, polling, prices
+        approvals,
+        backfill,
+        balances,
+        confirmation,
+        interactive,
+        nfts,
+        polling,
+        prices
     ]
 }
 
 /// One endpoint with one rate scope, and the requests sent to it.
-package struct Workload: Sendable {
+package struct Workload {
     package let duration: Duration
     package let name: String
     package let policy: RatePolicy
@@ -64,7 +71,7 @@ package struct Workload: Sendable {
 
     /// Five accounts backfill one server while refreshing balances, polling and sending.
     package static func fiveAccounts(mixedCosts: Bool, seed: UInt64 = 1) -> Workload {
-        let duration = Duration.seconds(3600)
+        let duration = Duration.seconds(3_600)
         var generator = SeededGenerator(seed: seed)
         var sources: [Source] = []
         let latency = mixedCosts ? 0.1 ... 2.0 : 0.2 ... 0.2
@@ -72,12 +79,12 @@ package struct Workload: Sendable {
         for account in 1 ... 5 {
             let channel = "account-\(account)"
             let offset = Double(account) * 1.7
-            let refreshes = stride(from: offset, to: 3600, by: 30).flatMap { start in
+            let refreshes = stride(from: offset, to: 3_600, by: 30).flatMap { start in
                 (0 ..< 10).map { _ in Duration.seconds(start) }
             }
 
-            let polls = stride(from: offset / 2, to: 3600, by: 12).map { Duration.seconds($0) }
-            let sends = (0 ..< 60).map { _ in generator.seconds(60 ... 3500) }
+            let polls = stride(from: offset / 2, to: 3_600, by: 12).map { Duration.seconds($0) }
+            let sends = (0 ..< 60).map { _ in generator.seconds(60 ... 3_500) }
 
             sources += [
                 Source(
@@ -112,7 +119,7 @@ package struct Workload: Sendable {
     }
 
     /// Every priority always has work waiting.
-    package static func saturated(mixedCosts: Bool, duration: Duration = .seconds(2 * 3600)) -> Workload {
+    package static func saturated(mixedCosts: Bool, duration: Duration = .seconds(2 * 3_600)) -> Workload {
         let costs: [Double] = mixedCosts ? [1, 2, 5, 20] : [1]
         let latency = mixedCosts ? 0.05 ... 0.3 : 0.2 ... 0.2
         let sources = ([.critical] + Priority.allWeighted).flatMap { priority in
@@ -137,10 +144,10 @@ package struct Workload: Sendable {
     /// Slow backfill fills the ordinary slots while quick critical requests cycle through the extra ones.
     package static func slowOrdinarySlots(seed: UInt64 = 1) -> Workload {
         var generator = SeededGenerator(seed: seed)
-        let submissions = (0 ..< 180).map { _ in generator.seconds(60 ... 3500) }
+        let submissions = (0 ..< 180).map { _ in generator.seconds(60 ... 3_500) }
 
         return Workload(
-            duration: .seconds(3600),
+            duration: .seconds(3_600),
             name: "Slow ordinary slots",
             policy: .known(perSecond: 10, burst: 10),
             sources: [
@@ -155,10 +162,10 @@ package struct Workload: Sendable {
     package static func allSlotsBusy(seed: UInt64 = 1) -> Workload {
         let hours = 4.0
         var generator = SeededGenerator(seed: seed)
-        let submissions = (0 ..< Int(hours * 180)).map { _ in generator.seconds(60 ... hours * 3600 - 100) }
+        let submissions = (0 ..< Int(hours * 180)).map { _ in generator.seconds(60 ... hours * 3_600 - 100) }
 
         return Workload(
-            duration: .seconds(hours * 3600),
+            duration: .seconds(hours * 3_600),
             name: "All eight slots busy",
             policy: .known(perSecond: 10, burst: 10),
             sources: [

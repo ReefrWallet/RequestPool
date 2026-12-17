@@ -1,2 +1,3 @@
 [tools]
+swiftformat = "0.64.8"
 swiftlint = "0.65.0"

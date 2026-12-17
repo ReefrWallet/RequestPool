@@ -1,6 +1,6 @@
 /// Slots and streams of one endpoint.
 struct EndpointState {
-    enum Slot: Sendable {
+    enum Slot {
         case extra
         case opening
         case openStream

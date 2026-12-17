@@ -1,8 +1,8 @@
 import RequestPool
 
 /// What the checkpoint compares.
-package struct Report: Sendable {
-    package struct Waits: Sendable {
+package struct Report {
+    package struct Waits {
         package let count: Int
         package let max: Double
         package let median: Double
@@ -26,7 +26,7 @@ package struct Report: Sendable {
     }
 
     /// Time a request held its slot, in seconds since the start of the report.
-    private struct Run: Sendable {
+    private struct Run {
         let end: Double
         let isExtra: Bool
         let start: Double

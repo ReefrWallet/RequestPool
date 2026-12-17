@@ -9,7 +9,11 @@ public enum ScopeLimit: Equatable, Sendable {
     case slowed(share: Double?)
 
     var resumesAt: Date? {
-        if case let .paused(resumesAt) = self { resumesAt } else { nil }
+        if case let .paused(resumesAt) = self {
+            resumesAt
+        } else {
+            nil
+        }
     }
 }
 

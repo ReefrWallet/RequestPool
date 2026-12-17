@@ -5,7 +5,7 @@ import Synchronization
 
 /// Policies fast enough for tests against a real server.
 extension RatePolicy {
-    static let fast = RatePolicy.known(perSecond: 1000, burst: 100, largestCost: 20, oversize: .split)
+    static let fast = RatePolicy.known(perSecond: 1_000, burst: 100, largestCost: 20, oversize: .split)
 }
 
 /// A running server with a pool and endpoint to reach it.
@@ -59,7 +59,7 @@ func withServer<Value>(
     let result: Result<Value, any Error>
 
     do {
-        result = .success(try await body(fixture))
+        result = try await .success(body(fixture))
     } catch {
         result = .failure(error)
     }

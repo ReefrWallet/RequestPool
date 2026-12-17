@@ -1,7 +1,7 @@
 import Foundation
 
 /// Who a request belongs to, inherited by child tasks.
-struct RequestContext: Sendable {
+struct RequestContext {
     @TaskLocal static var current: RequestContext?
 
     var activity: String?
@@ -50,7 +50,7 @@ public struct RequestChannel: Sendable {
     ///
     /// - Parameter pauseLimit: Longest pause its requests wait out. When a scope is paused for longer, they fail
     ///   at once. `nil` lets them wait as long as their own limits allow.
-    nonisolated(nonsending) public func run<Value>(
+    public nonisolated(nonsending) func run<Value>(
         _ activity: String,
         priority: Priority,
         pauseLimit: Duration? = nil,
@@ -78,7 +78,7 @@ public struct RequestChannel: Sendable {
     /// Runs `operation` with another priority, in the same activity.
     ///
     /// Keep ``Priority/critical`` around single submissions: tasks started inside inherit it.
-    nonisolated(nonsending) public func withPriority<Value>(
+    public nonisolated(nonsending) func withPriority<Value>(
         _ priority: Priority,
         operation: nonisolated(nonsending) () async throws -> Value
     ) async rethrows -> Value {
@@ -140,7 +140,7 @@ public struct RequestChannel: Sendable {
     ) async throws -> Value {
         try await schedule(endpoint, cost: cost, replay: replay, waitLimit: waitLimit, log: log) {
             do {
-                return Attempt(.success, .success(try await operation()))
+                return try await Attempt(.success, .success(operation()))
             } catch {
                 return Attempt(classify(error), .failure(error), isInBand: true)
             }
@@ -169,7 +169,7 @@ public struct RequestChannel: Sendable {
             onPhase: { board.noteStream($0, context: context, endpoint: endpoint) },
             operation: { opened in
                 do {
-                    return Attempt(.success, .success(try await operation(opened)))
+                    return try await Attempt(.success, .success(operation(opened)))
                 } catch {
                     return Attempt(classify(error), .failure(error), isInBand: true)
                 }

@@ -1,11 +1,11 @@
 import Foundation
-@testable import RequestPool
 import RequestPoolTestServer
 import Testing
+@testable import RequestPool
 
 struct JSONRPCTests {
     private static let infuraDaily = JSONRPCError(
-        code: -32005,
+        code: -32_005,
         message: "daily request count exceeded, request rate limited",
         data: Data(#"{"rate":{"allowed_rps":1,"backoff_seconds":30,"current_rps":1.4},"see":"dashboard"}"#.utf8)
     )
@@ -22,20 +22,20 @@ struct JSONRPCTests {
         (infuraDaily, QuotaSignal.period("period", end: .after(.seconds(30)))),
         (.init(code: 429, message: "exceeded its compute units per second capacity"), .rate("rate")),
         (.init(code: 429, message: "Monthly capacity limit exceeded."), .period("period")),
-        (.init(code: -32007, message: "100/second request limit reached"), .rate("rate")),
+        (.init(code: -32_007, message: "100/second request limit reached"), .rate("rate")),
         (
-            .init(code: -32005, message: "slow down", data: Data(#"{"retry_after":2}"#.utf8)),
+            .init(code: -32_005, message: "slow down", data: Data(#"{"retry_after":2}"#.utf8)),
             .rate("rate", end: .after(.seconds(2)))
         ),
         (
-            .init(code: -32005, message: "slow down", data: Data(#"{"rate":{"allowed_rps":0.5}}"#.utf8)),
+            .init(code: -32_005, message: "slow down", data: Data(#"{"rate":{"allowed_rps":0.5}}"#.utf8)),
             .rate("rate", allowedRate: 0.5)
         ),
         (.init(code: 429, message: "slow down", data: Data(#"{"allowed_rps":0}"#.utf8)), .rate("rate")),
-        (.init(code: -32005, message: "limit exceeded"), nil),
-        (.init(code: -32005, message: "query returned more than 10000 results"), nil),
-        (.init(code: -32602, message: "block range too large, rate limit applies"), nil),
-        (.init(code: -32000, message: "nonce too low"), nil)
+        (.init(code: -32_005, message: "limit exceeded"), nil),
+        (.init(code: -32_005, message: "query returned more than 10000 results"), nil),
+        (.init(code: -32_602, message: "block range too large, rate limit applies"), nil),
+        (.init(code: -32_000, message: "nonce too low"), nil)
     ] as [(JSONRPCError, QuotaSignal?)])
     func quotaErrorsAreRecognized(error: JSONRPCError, expected: QuotaSignal?) {
         #expect(Self.endpoint.signal(for: .rpcError(error)) == expected)
@@ -82,7 +82,7 @@ struct JSONRPCTests {
                     #expect(error.code == 3)
                     #expect(error.message == "execution reverted")
                     #expect(error.quota == nil)
-                    let object = try JSONSerialization.jsonObject(with: try #require(error.data)) as? NSDictionary
+                    let object = try JSONSerialization.jsonObject(with: #require(error.data)) as? NSDictionary
                     #expect(object == ["reason": ["a", 1.5, NSNull(), true]])
                 }
             }
@@ -116,7 +116,7 @@ struct JSONRPCTests {
     func aSpentDailyAllowancePausesWithoutSlowing(status: Int) async throws {
         try await withServer(
             handler: { request in
-                var reply = TestReply.rpcError(code: -32005, message: "daily request count exceeded", to: request)
+                var reply = TestReply.rpcError(code: -32_005, message: "daily request count exceeded", to: request)
                 reply.status = status
                 return reply
             },
@@ -136,7 +136,7 @@ struct JSONRPCTests {
 
                 #expect(scope == "period")
                 let pause = try #require(resumesAt).timeIntervalSinceNow
-                #expect(abs(pause - 3600) < 5)
+                #expect(abs(pause - 3_600) < 5)
                 #expect(await fixture.server.log.count == 1)
             }
         )
@@ -148,7 +148,7 @@ struct JSONRPCTests {
         try await withServer(
             handler: { request in
                 var reply = TestReply.rpc(request) { index in
-                    index == 1 ? TestReply.rpcErrorMember(code: -32000, message: "reverted") : "\"result\":\(index)"
+                    index == 1 ? TestReply.rpcErrorMember(code: -32_000, message: "reverted") : "\"result\":\(index)"
                 }
 
                 // Nodes may answer in any order, and leave calls out.
@@ -167,7 +167,7 @@ struct JSONRPCTests {
 
                 #expect(results.map { try? $0.get() } == [0, nil, nil, 3])
                 #expect(await failure { try results[1].get() } as? JSONRPCError
-                    == JSONRPCError(code: -32000, message: "reverted"))
+                    == JSONRPCError(code: -32_000, message: "reverted"))
                 #expect(await failure { try results[2].get() } is TransportError)
                 #expect(await fixture.server.log.count == 1)
             }

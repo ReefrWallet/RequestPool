@@ -1,7 +1,7 @@
 import Foundation
-@testable import RequestPool
 import RequestPoolSimulation
 import Testing
+@testable import RequestPool
 
 /// The acceptance criteria of the prototype, and properties that hold for any workload.
 struct WorkloadTests {
@@ -86,11 +86,11 @@ struct WorkloadTests {
     func randomRunsStayCloseToTheSharesOwed(seed: UInt64) async {
         let (weighted, backfill) = await simulate {
             var core = SchedulerCore()
-            core.configure(Workload.endpoint, EndpointPolicy(slots: 1000))
+            core.configure(Workload.endpoint, EndpointPolicy(slots: 1_000))
             core.configure(Workload.scope, .known(perSecond: 20, burst: 20, largestCost: 10))
             var simulation = Simulation(scheduler: core, sources: randomSources(seed: seed), seed: seed)
-            simulation.run(until: .seconds(2000))
-            let report = Report(simulation, to: .seconds(2000))
+            simulation.run(until: .seconds(2_000))
+            let report = Report(simulation, to: .seconds(2_000))
             return (
                 report.largestShortfall(target: 0.2) { !$0.isCritical },
                 report.largestShortfall(target: 1 / 270) { $0 == .backfill }
@@ -113,7 +113,10 @@ struct WorkloadTests {
         let clock = ManualClock()
         let gate = RateGate(clock: clock, maxCallsPerSecond: 10)
         let lanes: [(RequestLane, Priority)] = [
-            (.backfill, .backfill), (.balances, .balances), (.interactive, .interactive), (.nfts, .nfts)
+            (.backfill, .backfill),
+            (.balances, .balances),
+            (.interactive, .interactive),
+            (.nfts, .nfts)
         ]
         let order = Order()
         try await gate.acquire(lane: .backfill)

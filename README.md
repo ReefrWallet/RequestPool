@@ -59,5 +59,11 @@ make benchmark
 ```
 
 ```bash
+make format
+```
+
+```bash
 make lint
 ```
+
+The tools are pinned in `mise.toml`.
